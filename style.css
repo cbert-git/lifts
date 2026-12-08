@@ -57,6 +57,15 @@ html, body { height: 100%; overflow: hidden; }
 * { scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; }
 h1 { font-size: 1.7rem; font-weight: 700; letter-spacing: -.01em; margin: 6px 0 4px; }
+/* The app name on the Calendar page stays at the top while the page scrolls. Once scrolled
+   (.scrolled, set in app.js) it shrinks to a slim bar; the bottom margin grows by what the line
+   loses (40+4 = 30+14), so the page below never moves. */
+h1.app-title {
+  text-align: center; position: sticky; top: 0; z-index: 2;
+  margin: 6px -16px 4px; padding: 0 16px; line-height: 40px; background: var(--bg);
+  transition: font-size .2s ease, line-height .2s ease, margin-bottom .2s ease, box-shadow .2s ease;
+}
+.page.scrolled h1.app-title { font-size: 1.15rem; line-height: 30px; margin-bottom: 14px; box-shadow: 0 1px 0 var(--line); }
 h2 { font-weight: 700; margin: 4px 0 8px; }
 h3 { margin: 18px 0 8px; font-size: 1.05rem; font-weight: 700; }
 .card h3 { margin-top: 0; }

@@ -19,6 +19,9 @@ const TABS = ['', 'progress', 'split', 'settings'];
 const pageEls = [...document.querySelectorAll('#pager .page')];
 const views = pageEls.map(p => p.querySelector('.view'));
 const navLinks = [...document.querySelectorAll('nav a')];
+// The Calendar title shrinks to a slim bar once the page is scrolled (style.css h1.app-title).
+// Only a class flip on a number check: no layout reads while scrolling.
+pageEls[0].addEventListener('scroll', e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 8), { passive: true });
 const tabOf = hash => { const p = (hash || '').split('/')[1] || ''; return TABS.includes(p) ? p : ''; };
 const routes = Object.fromEntries(TABS.map(t => [t, t ? `#/${t}` : '#/']));
 let cur = TABS.indexOf(tabOf(location.hash));
@@ -247,7 +250,7 @@ function calendarView() {
       <button class="btn primary" data-action="confirm-log">Confirm</button></div>
     </div>` : '';
 
-  return `<h1>LIFTS</h1>${card}${cal}${sheet}`;
+  return `<h1 class="app-title">LIFTS</h1>${card}${cal}${sheet}`;
 }
 
 // Body of the calendar card for the current view. Only logged workouts are shown;
