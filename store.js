@@ -1,5 +1,7 @@
 // All app data and the rules that change it. Saved to localStorage after every change.
 
+import { matchLift } from './ranks.js';
+
 const KEY = 'wt-data';
 export const PRESET_MUSCLES = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'calves', 'abs'];
 
@@ -7,7 +9,7 @@ const newSplit = name => ({ id: uid(), name, days: [], nextDayId: null });
 
 function blank() {
   const split = newSplit('My split');
-  return { version: 2, unit: 'kg', customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
+  return { version: 2, unit: 'kg', bodyweight: null, customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
 }
 
 // Loaded at the bottom of this file, once every helper is defined.
@@ -160,7 +162,7 @@ export const savedFor = muscle =>
 
 function remember(muscle, name) {
   if (!state.exercises.some(x => x.muscle === muscle && same(x.name, name))) {
-    state.exercises.push({ id: uid(), name: name.trim(), muscle });
+    state.exercises.push({ id: uid(), name: name.trim(), muscle, liftId: matchLift(name) });
   }
 }
 
@@ -186,6 +188,16 @@ export function deleteSaved(id) {
   state.exercises = state.exercises.filter(x => x.id !== id);
   save();
 }
+
+// Link a saved exercise to a lift in strength-standards.json (null = not ranked).
+export function linkSaved(id, liftId) {
+  const ex = state.exercises.find(x => x.id === id);
+  if (ex) { ex.liftId = liftId || null; save(); }
+}
+
+// Every logged set of a saved exercise (same muscle group and name), across all workouts.
+export const setsFor = (muscle, name) => state.workouts.flatMap(w =>
+  w.exercises.filter(e => e.muscle === muscle && same(e.name, name)).flatMap(e => e.sets));
 
 // ---------- exercises & sets in a workout ----------
 
@@ -253,6 +265,11 @@ export function series(name, metric) {
 
 // ---------- settings, backup ----------
 
+export function setBodyweight(value) {
+  state.bodyweight = value > 0 ? value : null;
+  save();
+}
+
 export function setUnit(unit) {
   state.unit = unit;
   save();
@@ -301,6 +318,9 @@ function normalize(d) {
   return {
     ...d,
     unit: d.unit === 'lb' ? 'lb' : 'kg',
+    bodyweight: d.bodyweight > 0 ? d.bodyweight : null,
+    // Auto-link saved exercises that were never linked; null ("not ranked") is kept.
+    exercises: d.exercises.map(x => (x.liftId === undefined ? { ...x, liftId: matchLift(x.name) } : x)),
     customMuscles: Array.isArray(d.customMuscles) ? d.customMuscles : [],
     activeSplitId: d.splits.some(s => s.id === d.activeSplitId) ? d.activeSplitId : d.splits[0].id,
   };

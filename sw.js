@@ -1,6 +1,6 @@
 // Caches the app files so it works offline. Bump VERSION after changing any file.
-const VERSION = 'v3';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'chart.js',
+const VERSION = 'v4';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'chart.js', 'ranks.js', 'badges.js', 'strength-standards.json',
   'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

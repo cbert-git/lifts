@@ -1,5 +1,7 @@
 import * as S from './store.js';
 import { lineChart } from './chart.js';
+import * as R from './ranks.js';
+import { badge } from './badges.js';
 
 const view = document.getElementById('view');
 const $ = sel => document.querySelector(sel);
@@ -124,7 +126,7 @@ function exerciseCard(w, e, unit) {
     </div>`).join('');
 
   return `<div class="card">
-    <div class="ex-head"><strong>${esc(e.name)}</strong><span class="muted">${n} set${n === 1 ? '' : 's'}</span>
+    <div class="ex-head"><strong>${esc(e.name)}</strong>${miniRank(e)}<span class="muted">${n} set${n === 1 ? '' : 's'}</span>
       <button class="icon" data-action="del-ex" data-ex="${e.id}" aria-label="Delete exercise">✕</button></div>
     ${last ? `<div class="last">Last time (${niceDate(last.date)}): ${last.sets.map(setText).join(', ')}</div>` : ''}
     ${rows}
@@ -153,18 +155,81 @@ function addExerciseForm(w, mu) {
   </div>`;
 }
 
+// ---------- ranks ----------
+
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const savedEntry = (muscle, name) => S.state.exercises.find(x => x.muscle === muscle && sameName(x.name, name));
+const rankOf = saved => (saved?.liftId
+  ? R.rankFor(saved.liftId, S.setsFor(saved.muscle, saved.name), S.state.unit, S.state.bodyweight) : null);
+const inUnit = lb => Math.round(R.fromLb(lb, S.state.unit) * 10) / 10;
+const NO_BW = `<p class="muted">Set your bodyweight in <a href="#/settings">Settings</a> to see ranks.</p>`;
+
+// Small badge next to an exercise name in the workout view.
+function miniRank(e) {
+  const r = rankOf(savedEntry(e.muscle, e.name));
+  return r && r.best !== null ? `<span class="rank-mini">${badge(r.index, 20)}${r.name}</span>` : '';
+}
+
+function rankText(r) {
+  const u = S.state.unit;
+  if (r.best === null) return '<span class="muted">No qualifying sets yet</span>';
+  const best = r.lift.load === 'added_to_bodyweight' ? `+${fmt(inUnit(r.best))} ${u} added` : `${fmt(inUnit(r.best))} ${u}`;
+  const next = r.next ? `${fmt(Math.ceil(R.fromLb(r.next.lb, u)))} ${u} to ${r.next.name}` : 'Top rank';
+  return `Est. 1RM ${best} · ${next}`;
+}
+
+function recordText(r) {
+  if (!r.rec) return '';
+  const u = S.state.unit, rec = u === 'kg' ? r.rec.kg : inUnit(r.rec.lb);
+  const pct = r.best !== null ? ` · you're at ${Math.round((r.best / r.rec.lb) * 100)}%` : '';
+  return `<div class="muted">IPF ${r.rec.cls} class record: ${fmt(rec)} ${u}${pct}</div>`;
+}
+
+function rankRow(r, title, size) {
+  return `<div class="rank-row">${r.best !== null ? badge(r.index, size) : `<span class="badge-empty" style="width:${size}px;height:${size}px"></span>`}
+    <div><strong>${title}</strong><div>${rankText(r)}</div>${recordText(r)}</div></div>`;
+}
+
+function ranksCard() {
+  const linked = S.state.exercises.filter(x => x.liftId && R.liftById(x.liftId)).sort((a, b) => a.name.localeCompare(b.name));
+  let body;
+  if (!linked.length) body = '<p class="muted">Link saved exercises to lifts on the <a href="#/split">Split</a> tab to rank them.</p>';
+  else if (!S.state.bodyweight) body = NO_BW;
+  else body = linked.map(x => { const r = rankOf(x); return rankRow(r, `${esc(x.name)} · ${r.best !== null ? r.name : 'Unranked'}`, 36); }).join('');
+  return `<div class="card"><h3>Ranks</h3>${body}</div>`;
+}
+
 function progressView() {
   const unit = S.state.unit, names = S.exerciseNames();
   if (!names.includes(ui.exercise)) ui.exercise = names[0];
   const seg = (m, label) => `<button class="${ui.metric === m ? 'on' : ''}" data-action="metric" data-m="${m}">${label}</button>`;
+
+  // Rank for the selected exercise, if a saved exercise with that name is linked.
+  const linked = ui.exercise && S.state.exercises.find(x => R.liftById(x.liftId) && sameName(x.name, ui.exercise));
+  let rankBlock = '';
+  if (linked) {
+    const r = rankOf(linked);
+    rankBlock = !r ? NO_BW : rankRow(r, r.best !== null ? r.name : 'Unranked', 56);
+  }
+
   return `<h1>Progress</h1>
     <div class="card"><div class="muted">Total weight lifted</div><div class="big">${fmt(S.totalLifted())} ${unit}</div></div>
     ${names.length ? `<div class="card">
       <select data-action="pick-ex">${names.map(n => `<option ${n === ui.exercise ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      ${rankBlock}
       <div class="seg">${seg('max', 'Heaviest weight')}${seg('volume', 'Total per workout')}</div>
       ${lineChart(S.series(ui.exercise, ui.metric), unit)}
       <div id="readout" class="muted center">Tap a point for its value</div>
-    </div>` : '<p class="muted">Log some sets to see graphs here.</p>'}`;
+    </div>` : '<p class="muted">Log some sets to see graphs here.</p>'}
+    ${ranksCard()}`;
+}
+
+function liftPicker(x) {
+  if (!R.LIFTS.length) return '';
+  const ordered = [...R.LIFTS.filter(l => l.muscle === x.muscle), ...R.LIFTS.filter(l => l.muscle !== x.muscle)];
+  return `<select class="lift" data-action="link-lift" data-id="${x.id}" aria-label="Ranked as">
+    <option value="">Not ranked</option>${ordered.map(l =>
+      `<option value="${l.id}" ${l.id === x.liftId ? 'selected' : ''}>Ranked as: ${esc(l.name)}</option>`).join('')}</select>`;
 }
 
 function splitView() {
@@ -184,10 +249,11 @@ function splitView() {
   const groups = [...new Set([...all, ...S.state.exercises.map(x => x.muscle)])]
     .filter(m => S.savedFor(m).length);
   const savedCard = `<div class="card"><h3>Saved exercises</h3>
-    <p class="muted">Shared by all splits. Renaming also renames logged workouts.</p>
+    <p class="muted">Shared by all splits. Renaming also renames logged workouts. Link an exercise to a lift to rank it.</p>
     ${groups.length ? groups.map(m => `<div class="muted saved-group">${esc(cap(m))}</div>
       ${S.savedFor(m).map(x => `<div class="saved"><input value="${esc(x.name)}" data-action="rename-saved" data-id="${x.id}" aria-label="Exercise name">
-        <button class="icon" data-action="del-saved" data-id="${x.id}" aria-label="Delete saved exercise">✕</button></div>`).join('')}`).join('')
+        <button class="icon" data-action="del-saved" data-id="${x.id}" aria-label="Delete saved exercise">✕</button></div>
+        ${liftPicker(x)}`).join('')}`).join('')
       : '<p class="muted">Exercises you add during a workout show up here.</p>'}
   </div>`;
 
@@ -222,6 +288,10 @@ function settingsView() {
       <div class="seg"><button class="${u === 'kg' ? 'on' : ''}" data-action="unit" data-u="kg">kg</button>
       <button class="${u === 'lb' ? 'on' : ''}" data-action="unit" data-u="lb">lb</button></div>
       <p class="muted">Changes the label only. Numbers you logged stay as entered.</p></div>
+    <div class="card"><h3>Bodyweight</h3>
+      <div class="set"><input type="number" inputmode="decimal" min="0" step="any" value="${S.state.bodyweight ?? ''}"
+        placeholder="—" data-action="bodyweight" aria-label="Bodyweight"> ${u}</div>
+      <p class="muted">Used for strength ranks and for pull-ups and dips.</p></div>
     <div class="card"><h3>Backup</h3>
       <p class="muted">Your data lives only on this device. Export a backup regularly.</p>
       <div class="row"><button class="btn primary" data-action="export">Export backup</button>
@@ -358,6 +428,8 @@ document.addEventListener('change', e => {
       break;
     }
     case 'pick-ex': ui.exercise = el.value; render(); break;
+    case 'link-lift': S.linkSaved(d.id, el.value); break;
+    case 'bodyweight': S.setBodyweight(parseFloat(el.value)); break;
     case 'import': importBackup(el.files[0]); el.value = ''; break;
   }
 });
