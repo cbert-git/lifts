@@ -610,9 +610,14 @@ document.addEventListener('click', e => {
       if (!inView(ui.selected)) ui.selected = inView(S.today()) ? S.today() : null;
       savePrefs();
       break;
-    case 'pick-day':
+    case 'pick-day': {
       ui.selected = d.date;
-      break;
+      render();
+      // Bring the day's details into view (they sit under the grid, often below the fold).
+      const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      $('.day-panel')?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'nearest' });
+      return;
+    }
     case 'custom-preset':
       ui.days = clampDays(Number(d.n));
       savePrefs();
