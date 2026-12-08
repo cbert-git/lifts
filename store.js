@@ -173,11 +173,13 @@ export function renameSaved(id, newName) {
   const ex = state.exercises.find(x => x.id === id);
   newName = newName.trim();
   if (!ex || !newName) return;
+  // Merging into an existing saved exercise keeps that exercise's spelling everywhere.
+  const target = state.exercises.find(x => x !== ex && x.muscle === ex.muscle && same(x.name, newName));
+  if (target) newName = target.name;
   state.workouts.forEach(w => w.exercises.forEach(e => {
     if (e.muscle === ex.muscle && same(e.name, ex.name)) e.name = newName;
   }));
-  // Merge into an existing saved exercise with the new name, if any.
-  if (state.exercises.some(x => x !== ex && x.muscle === ex.muscle && same(x.name, newName))) {
+  if (target) {
     state.exercises = state.exercises.filter(x => x !== ex);
   } else {
     ex.name = newName;
