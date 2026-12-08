@@ -251,7 +251,7 @@ const ALIASES = {
   'side raise': 'lateral-raise', 'side lateral raise': 'lateral-raise', 'lat raise': 'lateral-raise',
   'dumbbell lateral raise': 'lateral-raise', 'pec fly': 'pec-deck', 'machine fly': 'pec-deck', 'chest press': 'machine-chest-press',
   'rope pushdown': 'rope-tricep-pushdown', 'flat dumbbell press': 'dumbbell-bench-press', 'dumbbell bicep curl': 'bicep-curl',
-  'dumbbell curl': 'bicep-curl', 'tricep dip': 'dip', 'parallel bar dip': 'dip', 'barbell hip thrust': 'hip-thrust',
+  'dumbbell curl': 'bicep-curl', 'shoulder press': 'overhead-press', 'dumbbell row': 'one-arm-dumbbell-row', 'tricep dip': 'dip', 'parallel bar dip': 'dip', 'barbell hip thrust': 'hip-thrust',
 };
 // Lifts linked for ranks, when the name itself doesn't match.
 const BY_LIFT = {
