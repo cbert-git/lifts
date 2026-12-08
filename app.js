@@ -782,6 +782,12 @@ document.addEventListener('change', e => {
     case 'rename-saved': {
       const ex = S.state.exercises.find(x => x.id === d.id), name = el.value.trim();
       if (!name || name === ex.name) { el.value = ex.name; break; }
+      const usedIn = S.nameTakenElsewhere(d.id, name);
+      if (usedIn) {
+        el.value = ex.name;
+        notice('Name already used', [`"${name}" is already used in ${cap(usedIn)}. Choose a different name so their history stays separate.`]);
+        break;
+      }
       confirmDialog({ title: `Rename "${ex.name}" to "${name}"?`, lines: ['Logged workouts will use the new name too.'], ok: 'Rename', cancel: 'Cancel' })
         .then(ok => { if (ok) { S.renameSaved(d.id, name); render(); } else el.value = ex.name; });
       break;

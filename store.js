@@ -168,11 +168,22 @@ function remember(muscle, name) {
   }
 }
 
+// Muscle group of another exercise (saved or only logged) in a different group that already
+// uses this name, or null. Progress groups history by name, so such a rename would mix them.
+export function nameTakenElsewhere(id, name) {
+  const ex = state.exercises.find(x => x.id === id);
+  if (!ex) return null;
+  const hit = state.exercises.find(x => x.muscle !== ex.muscle && same(x.name, name))
+    || state.workouts.flatMap(w => w.exercises).find(e => e.muscle !== ex.muscle && same(e.name, name));
+  return hit ? hit.muscle : null;
+}
+
 // Renames the saved exercise and the same exercise in every logged workout.
+// Refuses a name used in another muscle group (the screen explains why first).
 export function renameSaved(id, newName) {
   const ex = state.exercises.find(x => x.id === id);
   newName = newName.trim();
-  if (!ex || !newName) return;
+  if (!ex || !newName || nameTakenElsewhere(id, newName)) return;
   // Merging into an existing saved exercise keeps that exercise's spelling everywhere.
   const target = state.exercises.find(x => x !== ex && x.muscle === ex.muscle && same(x.name, newName));
   if (target) newName = target.name;
