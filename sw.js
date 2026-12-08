@@ -1,12 +1,12 @@
 // Network first, so a change shows up on the next load. The cache is the fallback when the
 // network fails or takes longer than 2 seconds (e.g. at the gym).
 // Bump VERSION after changing any file; Settings shows it.
-const VERSION = 'v18';
+const VERSION = 'v24';
 // Exercise drawings are kept separately: not downloaded at install (so the first load stays
 // small), cached the first time each is shown, and kept across versions.
 const DRAWINGS = 'drawings-v1';
 const TIMEOUT_MS = 2000;
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'chart.js', 'ranks.js', 'badges.js', 'rankup.js', 'theme.js', 'icons.js', 'drawings.js', 'wheel.js', 'goals.js', 'goalup.js', 'strength-standards.json',
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'chart.js', 'pager.js', 'ranks.js', 'badges.js', 'rankup.js', 'theme.js', 'icons.js', 'drawings.js', 'wheel.js', 'goals.js', 'goalup.js', 'strength-standards.json',
   'manifest.webmanifest', 'fonts/PlusJakartaSans-Variable.ttf', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 // Fetch every file fresh (skipping the browser's HTTP cache). If any fails, the install fails
@@ -91,6 +91,12 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   if (new URL(req.url).pathname.includes('/assets/drawings/')) { e.respondWith(drawing(req)); return; }
+  // The browser asks for the tab icon again on every page switch (each one changes the URL's #).
+  // Answer from the cache; a new icon arrives with a new VERSION like every other file.
+  if (/\/icon(-\d+)?\.(svg|png)$/.test(new URL(req.url).pathname)) {
+    e.respondWith(fromCache(req).then(hit => hit || fetch(req)));
+    return;
+  }
 
   // Network request; a good answer also refreshes the cache for offline use.
   const network = fetch(req).then(async res => {

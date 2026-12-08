@@ -15,8 +15,15 @@
   <script>try { var t = JSON.parse(localStorage.getItem('wt-theme')), c = (t && t.css) || {}; for (var k in c) if (/^--(on-)?accent$/.test(k) && /^#[0-9a-f]{6}$/i.test(c[k])) document.documentElement.style.setProperty(k, c[k]); } catch (e) {}</script>
 </head>
 <body>
-  <main id="view"></main>
+  <!-- One panel per bottom-bar page, side by side for swiping (see pager.js). -->
+  <div id="pager">
+    <div class="page" data-page=""><main class="view"></main></div>
+    <div class="page" data-page="progress"><main class="view"></main></div>
+    <div class="page" data-page="split"><main class="view"></main></div>
+    <div class="page" data-page="settings"><main class="view"></main></div>
+  </div>
   <nav aria-label="Main">
+    <span class="nav-hl" aria-hidden="true"></span>
     <a href="#/" data-page="" aria-label="Calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Calendar</span></a>
     <a href="#/progress" data-page="progress" aria-label="Progress"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5h16"/><path d="M5 15l4.5-4.5 3.5 3L19 7.5"/><path d="M15 7.5h4v4"/></svg><span>Progress</span></a>
     <a href="#/split" data-page="split" aria-label="Split"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg><span>Split</span></a>

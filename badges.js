@@ -461,6 +461,32 @@ const CHIP = {
     <path d="M37 10L21 35H31L26 54L43 27H33Z" fill="#3a2706"/>`,
 };
 
+// The same emblem as badge(), drawn once as a cached image and reused. A list of ranks is then
+// one <img> per badge instead of 80–190 SVG elements (the Progress page had ~2,700 badge
+// elements, which made redrawing it slow; <use> copies of them were still ~2 ms each).
+// badge() stays for the rank-up animation, which animates the emblem's parts.
+// Full emblems draw up to ~20 units outside their 64-unit box (overflow="visible"), so the
+// image has 32 units of margin all round, and negative margins keep its place in the layout.
+const PAD = 32;
+const icons = new Map();
+export function badgeIcon(index, size = 36) {
+  const chip = size < 30 && !!CHIP[index];
+  const key = `nbi${chip ? 'c' : 'f'}${index}`;
+  let src = icons.get(key);
+  if (!src) {
+    let svg;
+    if (chip) svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">${CHIP[index](key)}</svg>`;
+    else {
+      const k = kit(key), body = FULL[index](k), s = 64 + 2 * PAD;
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="${-PAD} ${-PAD} ${s} ${s}"><defs>${k.defs.join('')}</defs>${body}</svg>`;
+    }
+    icons.set(key, src = `data:image/svg+xml,${encodeURIComponent(svg)}`);
+  }
+  if (chip) return `<img class="badge chip-badge" src="${src}" width="${size}" height="${size}" alt="" aria-hidden="true" draggable="false">`;
+  const big = (size * (64 + 2 * PAD)) / 64, m = (size * PAD) / 64;
+  return `<img class="badge" src="${src}" width="${big}" height="${big}" style="margin:${-m}px" alt="" aria-hidden="true" draggable="false">`;
+}
+
 export function badge(index, size = 36) {
   const id = `nb${++n}`;
   if (size < 30 && CHIP[index]) {

@@ -93,7 +93,11 @@ function cssVars() {
 export function applyTheme() {
   for (const [k, v] of Object.entries(cssVars())) document.documentElement.style.setProperty(k, v);
 }
+// Goes up on every saved theme change, so other pages redraw with the new colors.
+export let rev = 0;
+
 export function saveTheme() {
+  rev++;
   localStorage.setItem(KEY, JSON.stringify({ ...theme, css: cssVars() }));
   applyTheme();
 }

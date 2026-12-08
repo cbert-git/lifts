@@ -31,7 +31,11 @@ function load() {
   }
 }
 
+// Goes up on every save, so screens can tell their data changed (app.js redraws other pages).
+export let rev = 0;
+
 export function save() {
+  rev++;
   localStorage.setItem(KEY, JSON.stringify(state));
 }
 

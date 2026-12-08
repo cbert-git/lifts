@@ -1,7 +1,7 @@
 import * as S from './store.js';
 import { lineChart } from './chart.js';
 import * as R from './ranks.js';
-import { badge } from './badges.js';
+import { badgeIcon } from './badges.js';
 import { playRankUp } from './rankup.js';
 import { icon } from './icons.js';
 import { exerciseArt, drawingFor, drawingUrl, checkDrawings } from './drawings.js';
@@ -9,9 +9,26 @@ import * as T from './theme.js';
 import { openWheel } from './wheel.js';
 import * as G from './goals.js';
 import { playGoalReached } from './goalup.js';
+import { createPager } from './pager.js';
 
-const view = document.getElementById('view');
 const $ = sel => document.querySelector(sel);
+
+// The bottom-bar pages, in bar order. Each has its own panel (so it keeps its scroll position
+// and typed text) and remembers its last route: Calendar's can be an open workout.
+const TABS = ['', 'progress', 'split', 'settings'];
+const pageEls = [...document.querySelectorAll('#pager .page')];
+const views = pageEls.map(p => p.querySelector('.view'));
+const navLinks = [...document.querySelectorAll('nav a')];
+const tabOf = hash => { const p = (hash || '').split('/')[1] || ''; return TABS.includes(p) ? p : ''; };
+const routes = Object.fromEntries(TABS.map(t => [t, t ? `#/${t}` : '#/']));
+let cur = TABS.indexOf(tabOf(location.hash));
+routes[TABS[cur]] = location.hash || '#/';
+// A page is out of date when saved data, the theme or the date changed since it was drawn, or it
+// shows another route. Screen-only changes (a picked day, a graph tab) redraw only their own page.
+let dayGen = 0;
+const stamp = () => `${S.rev}.${T.rev}.${dayGen}`;
+const shown = TABS.map(() => ({ stamp: null, route: null }));
+const isStale = i => shown[i].stamp !== stamp() || shown[i].route !== routes[TABS[i]];
 
 // Calendar view choice, remembered on this device (separate from workout data and backups).
 const UI_KEY = 'wt-ui';
@@ -37,15 +54,25 @@ const ui = { anchor: startOfDay(new Date()), ...loadPrefs(), selected: S.today()
 function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const startOfWeek = d => addDays(d, -((d.getDay() + 6) % 7)); // Monday
-const shortDate = d => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+// Date and number formats are built once: toLocaleDateString/toLocaleString build a new one on
+// every call (~0.3 ms each), which added up to tens of ms per page. Same output.
+const dateFormats = new Map();
+function dateText(d, opts) {
+  const key = JSON.stringify(opts);
+  let f = dateFormats.get(key);
+  if (!f) dateFormats.set(key, f = new Intl.DateTimeFormat(undefined, opts));
+  return f.format(d);
+}
+const numberFormat = new Intl.NumberFormat();
+const shortDate = d => dateText(d, { month: 'short', day: 'numeric' });
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmt = n => (Math.round(n * 100) / 100).toLocaleString();
+const fmt = n => numberFormat.format(Math.round(n * 100) / 100);
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 // Short dates ("Oct 29") add the year when it isn't this year ("Dec 31, 2025").
 function niceDate(ymd, opts) {
   const [y, m, d] = ymd.split('-').map(Number);
   opts ??= { month: 'short', day: 'numeric', ...(y !== new Date().getFullYear() && { year: 'numeric' }) };
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, opts);
+  return dateText(new Date(y, m - 1, d), opts);
 }
 const setText = s => `${s.reps}×${s.weight ? fmt(s.weight) : 'BW'}`;
 const chips = muscles => muscles.map(m => `<span class="chip on"${T.muscleStyle(m)}>${esc(cap(m))}</span>`).join('');
@@ -57,15 +84,87 @@ const workoutId = () => location.hash.split('/')[2];
 
 // ---------- routing ----------
 
+function pageHtml(route) {
+  const [, page = '', id] = route.split('/');
+  const pageViews = { '': calendarView, progress: progressView, split: splitView, settings: settingsView };
+  return page === 'workout' ? workoutView(id) : (pageViews[page] || calendarView)();
+}
+
+function paintPage(i, route) {
+  views[i].innerHTML = pageHtml(route);
+  shown[i] = { stamp: stamp(), route };
+  checkDrawings(views[i]);
+}
+
+// Redraw the current page (after any change).
 function render() {
-  const page = location.hash.split('/')[1] || '';
-  const views = { '': calendarView, progress: progressView, split: splitView, settings: settingsView };
-  view.innerHTML = page === 'workout' ? workoutView(workoutId()) : (views[page] || calendarView)();
-  const tab = page === 'workout' ? '' : page;
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.page === tab));
-  if (ui.adding) $('#ex-name')?.focus();
-  if (page === 'settings') showVersion();
-  checkDrawings(view);
+  paintPage(cur, location.hash || '#/');
+  if (ui.adding && cur === 0) $('#ex-name')?.focus();
+  if (TABS[cur] === 'settings') showVersion();
+  scheduleRefresh();
+}
+
+// Redraw another page if it's out of date, keeping its scroll position and anything typed
+// but not saved yet (a field is restored only if the saved value behind it hasn't changed).
+const fieldKey = el => el.id || ['action', 'id', 'ex', 'i', 'f', 'm'].map(k => el.dataset[k] ?? '').join('|');
+const initialValue = el => (el.tagName === 'SELECT'
+  ? ([...el.options].find(o => o.defaultSelected) || el.options[0])?.value : el.defaultValue);
+function refresh(i) {
+  const route = routes[TABS[i]];
+  if (!isStale(i)) return;
+  const same = shown[i].route === route, top = pageEls[i].scrollTop, typed = new Map();
+  if (same) {
+    for (const el of views[i].querySelectorAll('input, select, textarea')) {
+      if (el.type !== 'file' && el.value !== initialValue(el)) typed.set(fieldKey(el), { value: el.value, was: initialValue(el) });
+    }
+  } else if (i === 0) ui.adding = null;   // a different workout: no half-open form
+  paintPage(i, route);
+  for (const el of views[i].querySelectorAll('input, select, textarea')) {
+    const t = typed.get(fieldKey(el));
+    if (t && initialValue(el) === t.was) el.value = t.value;
+  }
+  pageEls[i].scrollTop = same ? top : 0;
+}
+
+// Mark page i as the current one. The others are hidden from screen readers. (Not `inert`:
+// toggling that restyles the whole page, 30–70 ms each for Progress and Split.)
+function setCurrent(i) {
+  pageEls.forEach((p, j) => { if (j === i) p.removeAttribute('aria-hidden'); else p.setAttribute('aria-hidden', 'true'); });
+  navLinks.forEach((a, j) => {
+    a.classList.toggle('active', j === i);
+    if (j === i) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+}
+
+// Go to another bottom-bar page (swipe, tab tap or Back). Every page keeps its state; only the
+// Log workout sheet closes.
+function switchTo(i) {
+  if (ui.logDate) { ui.logDate = null; shown[0].stamp = null; }
+  // "Set a new goal" from the celebration opens the goal editor on Progress.
+  if (ui.openGoal) {
+    Object.assign(ui, { exercise: ui.openGoal.name, goalEdit: ui.openGoal.name, goalPrefill: ui.openGoal.prefill, openGoal: null });
+    shown[1].stamp = null;
+  }
+  const from = cur;
+  cur = i;
+  setCurrent(i);
+  for (let j = Math.min(from, i); j <= Math.max(from, i); j++) refresh(j);   // every page the slide passes
+  pager.goTo(i);
+  if (TABS[i] === 'settings') showVersion();
+}
+
+// Bring the other pages up to date between swipes, never during one: one page per timer tick
+// (so taps stay quick), waiting while a finger is down or the pages are moving.
+let refreshTimer = 0;
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(function next() {
+    if (pager.busy) { refreshTimer = setTimeout(next, 200); return; }
+    const i = pageEls.findIndex((_, j) => j !== cur && isStale(j));
+    if (i < 0) return;
+    refresh(i);
+    refreshTimer = setTimeout(next, 0);
+  }, 0);
 }
 
 // The app can stay open past midnight (e.g. on a phone). When the date changes, move the
@@ -78,6 +177,8 @@ function checkNewDay() {
   if (S.ymd(ui.anchor) === shownToday) ui.anchor = startOfDay(new Date());
   if (ui.selected === shownToday) ui.selected = t;
   shownToday = t;
+  dayGen++;   // other pages redraw with the new date
+  scheduleRefresh();
   const page = location.hash.split('/')[1] || '';
   if (page === '' && !document.querySelector('.dialog-wrap, .rankup') && !ui.logDate) render();
 }
@@ -86,13 +187,18 @@ window.addEventListener('focus', checkNewDay);
 setInterval(checkNewDay, 60000);
 
 window.addEventListener('hashchange', () => {
-  ui.adding = null;
+  const i = TABS.indexOf(tabOf(location.hash));
+  routes[TABS[i]] = location.hash || '#/';
+  if (i !== cur) { switchTo(i); return; }
+  // Within the same page (e.g. calendar → workout): start that page fresh. Other pages keep
+  // their state (the add-exercise form belongs to Calendar, the goal editor to Progress).
+  if (TABS[cur] === '') ui.adding = null;
   ui.logDate = null;
   // "Set a new goal" from the celebration opens the goal editor on Progress.
   if (ui.openGoal) Object.assign(ui, { exercise: ui.openGoal.name, goalEdit: ui.openGoal.name, goalPrefill: ui.openGoal.prefill, openGoal: null });
-  else ui.goalEdit = null;
+  else if (TABS[cur] === 'progress') ui.goalEdit = null;
   render();
-  window.scrollTo(0, 0);
+  pageEls[cur].scrollTop = 0;
 });
 
 // ---------- views ----------
@@ -151,14 +257,14 @@ function calendarBody(t) {
   if (ui.view === 'day') {
     const ds = S.ymd(a), w = S.workoutOn(ds), c = dayContent(ds, t);
     return {
-      label: a.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
+      label: dateText(a, { weekday: 'long', month: 'long', day: 'numeric' }),
       body: `<div class="day big${w ? ' done' : ''}${ds === t ? ' today' : ''}">${c.body}</div>`,
       foot: c.foot,
     };
   }
   let label, cells;
   if (ui.view === 'month') {
-    label = a.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    label = dateText(a, { month: 'long', year: 'numeric' });
     cells = '<div></div>'.repeat((start.getDay() + 6) % 7);
     for (let d = start; d <= end; d = addDays(d, 1)) cells += tile(d, t, false);
   } else {
@@ -184,9 +290,9 @@ const inView = ds => { const [s, e] = visibleRange(); return !!ds && ds >= S.ymd
 // One day tile, the same in Week, Month and Custom. Future days can't be picked.
 function tile(d, t, withMonth) {
   const ds = S.ymd(d), w = S.workoutOn(ds);
-  const mon = withMonth || d.getDate() === 1 ? `<em>${d.toLocaleDateString(undefined, { month: 'short' })}</em>` : '';
+  const mon = withMonth || d.getDate() === 1 ? `<em>${dateText(d, { month: 'short' })}</em>` : '';
   return `<button class="day${w ? ' done' : ''}${ds === t ? ' today' : ''}${ds === ui.selected ? ' selected' : ''}" data-action="pick-day" data-date="${ds}" ${ds > t ? 'disabled' : ''}
-    aria-label="${d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${w ? `, ${esc(w.dayName)}` : ''}">
+    aria-label="${dateText(d, { weekday: 'long', month: 'long', day: 'numeric' })}${w ? `, ${esc(w.dayName)}` : ''}">
     <span>${mon}${d.getDate()}</span>${w ? `<small>${esc(w.dayName)}</small>` : ''}</button>`;
 }
 
@@ -497,7 +603,7 @@ function celebrate(before, ex) {
 // Small badge next to an exercise name in the workout view.
 function miniRank(e) {
   const r = rankOf(savedEntry(e.muscle, e.name));
-  return r && r.best !== null ? `<span class="rank-chip">${badge(r.index, 22)}${r.name}</span>` : '';
+  return r && r.best !== null ? `<span class="rank-chip">${badgeIcon(r.index, 22)}${r.name}</span>` : '';
 }
 
 function rankText(r) {
@@ -514,7 +620,7 @@ function recordText(r) {
 }
 
 function rankRow(r, title, size) {
-  return `<div class="rank-row">${r.best !== null ? badge(r.index, size) : `<span class="badge-empty" style="width:${size}px;height:${size}px"></span>`}
+  return `<div class="rank-row">${r.best !== null ? badgeIcon(r.index, size) : `<span class="badge-empty" style="width:${size}px;height:${size}px"></span>`}
     <div><strong>${title}</strong><div>${rankText(r)}</div>${recordText(r)}</div></div>`;
 }
 
@@ -644,13 +750,30 @@ function checkGoal(name, before) {
   });
 }
 
+function liftOptions(x) {
+  const ordered = [...R.LIFTS.filter(l => l.muscle === x.muscle), ...R.LIFTS.filter(l => l.muscle !== x.muscle)];
+  return `<option value="">Not ranked</option>${ordered.map(l =>
+    `<option value="${l.id}" ${l.id === x.liftId ? 'selected' : ''}>Ranked as: ${esc(l.name)}</option>`).join('')}`;
+}
+
+// The picker starts with just its chosen option; the full list is added when it's touched or
+// focused, before it opens. Otherwise Split was ~900 <option>s for 40 saved exercises, which
+// made redrawing it slow. It looks the same.
 function liftPicker(x) {
   if (!R.LIFTS.length) return '';
-  const ordered = [...R.LIFTS.filter(l => l.muscle === x.muscle), ...R.LIFTS.filter(l => l.muscle !== x.muscle)];
-  return `<select class="lift" data-action="link-lift" data-id="${x.id}" aria-label="Ranked as">
-    <option value="">Not ranked</option>${ordered.map(l =>
-      `<option value="${l.id}" ${l.id === x.liftId ? 'selected' : ''}>Ranked as: ${esc(l.name)}</option>`).join('')}</select>`;
+  const l = R.LIFTS.find(l => l.id === x.liftId);
+  return `<select class="lift" data-action="link-lift" data-id="${x.id}" data-lazy aria-label="Ranked as">
+    ${l ? `<option value="${l.id}" selected>Ranked as: ${esc(l.name)}</option>` : '<option value="">Not ranked</option>'}</select>`;
 }
+function fillLiftPicker(sel) {
+  if (!(sel instanceof HTMLSelectElement) || !sel.matches('select.lift[data-lazy]')) return;
+  const x = S.state.exercises.find(e => e.id === sel.dataset.id);
+  if (!x) return;
+  sel.innerHTML = liftOptions(x);
+  sel.removeAttribute('data-lazy');
+}
+document.addEventListener('pointerdown', e => fillLiftPicker(e.target.closest?.('select')), true);
+document.addEventListener('focusin', e => fillLiftPicker(e.target), true);
 
 function splitView() {
   const split = S.activeSplit(), splits = S.state.splits;
@@ -1086,4 +1209,34 @@ if ('serviceWorker' in navigator) {
     if (urls.length || all) reg.active?.postMessage({ type: 'warm-drawings', urls, all });
   }, 3000)).catch(() => {});
 }
+
+// ---------- page swiping ----------
+
+// A swipe that stopped on another page: go there through the hash, like a tab tap.
+const pager = createPager({
+  root: $('#pager'), nav: $('nav'), tabs: navLinks, highlight: $('.nav-hl'), start: cur,
+  onSettle: i => {
+    if (i === cur) return;
+    document.activeElement?.blur?.();   // a half-typed field saves while its page is still current
+    location.hash = routes[TABS[i]];
+  },
+});
+
+// Tapping a tab slides to that page as you left it; the newest tap or swipe always wins.
+// Tapping the tab of the page that's showing works as before (Calendar while a workout is open
+// goes back to the calendar).
+navLinks.forEach((a, j) => a.addEventListener('click', e => {
+  e.preventDefault();
+  const home = j ? `#/${TABS[j]}` : '#/';
+  if (j === cur) {
+    // The pages are still moving (a swipe away from this page is snapping): slide back instead.
+    if (pager.busy || pager.page !== j) { pager.goTo(j); return; }
+    if ((location.hash || '#/') !== home) location.hash = home;
+    return;
+  }
+  document.activeElement?.blur?.();   // a half-typed field saves while its page is still current
+  location.hash = routes[TABS[j]];
+}));
+
+setCurrent(cur);
 render();

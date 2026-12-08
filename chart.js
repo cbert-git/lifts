@@ -3,10 +3,13 @@
 const W = 340, H = 200, L = 44, R = 14, T = 12, B = 26;
 
 const dayNum = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
-// Dates carry the year when the chart crosses a year or isn't this year.
+// Dates carry the year when the chart crosses a year or isn't this year. The formats are built
+// once (toLocaleDateString builds one per call: ~0.3 ms per point).
+const DAY = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const DAY_YEAR = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const short = (s, withYear) => {
   const [y, m, d] = s.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(withYear && { year: 'numeric' }) });
+  return (withYear ? DAY_YEAR : DAY).format(new Date(y, m - 1, d));
 };
 const num = v => (v >= 10000 ? `${Math.round(v / 100) / 10}k` : String(Math.round(v * 10) / 10));
 
