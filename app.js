@@ -1,0 +1,344 @@
+import * as S from './store.js';
+import { lineChart } from './chart.js';
+
+const view = document.getElementById('view');
+const $ = sel => document.querySelector(sel);
+
+// Screen-only state (not saved).
+const ui = { month: firstOfMonth(new Date()), logDate: null, adding: null, exercise: null, metric: 'max' };
+
+// ---------- formatting ----------
+
+function firstOfMonth(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => (Math.round(n * 100) / 100).toLocaleString();
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+function niceDate(ymd, opts = { month: 'short', day: 'numeric' }) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, opts);
+}
+const setText = s => `${s.reps}×${s.weight ? fmt(s.weight) : 'BW'}`;
+const chips = muscles => muscles.map(m => `<span class="chip on">${esc(cap(m))}</span>`).join('');
+const workoutId = () => location.hash.split('/')[2];
+
+// ---------- routing ----------
+
+function render() {
+  const page = location.hash.split('/')[1] || '';
+  const views = { '': calendarView, progress: progressView, split: splitView, settings: settingsView };
+  view.innerHTML = page === 'workout' ? workoutView(workoutId()) : (views[page] || calendarView)();
+  const tab = page === 'workout' ? '' : page;
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.page === tab));
+  if (ui.adding) $('#ex-name')?.focus();
+}
+
+window.addEventListener('hashchange', () => {
+  ui.adding = null;
+  ui.logDate = null;
+  render();
+  window.scrollTo(0, 0);
+});
+
+// ---------- views ----------
+
+function calendarView() {
+  const t = S.today(), next = S.upNext(), todays = S.workoutOn(t);
+
+  let card;
+  if (!next) {
+    card = `<div class="card"><p>You haven't set up a split yet.</p><a class="btn primary" href="#/split">Set up your split</a></div>`;
+  } else {
+    card = `<div class="card">
+      <div class="muted">Up next · Day ${S.state.split.indexOf(next) + 1} of ${S.state.split.length}</div>
+      <h2>${esc(next.name)}</h2>
+      <div class="chips">${chips(next.muscles)}</div>
+      ${todays
+        ? `<a class="btn" href="#/workout/${todays.id}">Open today's workout (${esc(todays.dayName)})</a>`
+        : `<button class="btn primary" data-action="start-today">Start today</button>`}
+    </div>`;
+  }
+
+  const y = ui.month.getFullYear(), m = ui.month.getMonth();
+  const offset = (new Date(y, m, 1).getDay() + 6) % 7; // Monday first
+  const days = new Date(y, m + 1, 0).getDate();
+  let cells = '<div></div>'.repeat(offset);
+  for (let d = 1; d <= days; d++) {
+    const date = S.ymd(new Date(y, m, d)), w = S.workoutOn(date);
+    cells += `<button class="day${w ? ' done' : ''}${date === t ? ' today' : ''}" data-action="day" data-date="${date}" ${date > t ? 'disabled' : ''}>
+      <span>${d}</span>${w ? `<small>${esc(w.dayName)}</small>` : ''}</button>`;
+  }
+
+  const sheet = ui.logDate ? `
+    <div class="backdrop" data-action="close-sheet"></div>
+    <div class="sheet">
+      <h3>Log workout · ${niceDate(ui.logDate, { weekday: 'short', month: 'short', day: 'numeric' })}</h3>
+      <select id="log-day">${S.state.split.map((d, i) =>
+        `<option value="${d.id}" ${d === next ? 'selected' : ''}>Day ${i + 1}: ${esc(d.name)}</option>`).join('')}</select>
+      <div class="row"><button class="btn" data-action="close-sheet">Cancel</button>
+      <button class="btn primary" data-action="confirm-log">Confirm</button></div>
+    </div>` : '';
+
+  return `<h1>Workouts</h1>${card}
+    <div class="card">
+      <div class="month"><button class="icon" data-action="month" data-dir="-1" aria-label="Previous month">‹</button>
+      <strong>${ui.month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong>
+      <button class="icon" data-action="month" data-dir="1" aria-label="Next month">›</button></div>
+      <div class="grid">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="wd">${d}</div>`).join('')}${cells}</div>
+    </div>${sheet}`;
+}
+
+function workoutView(id) {
+  const w = S.getWorkout(id);
+  if (!w) return `<h1>Not found</h1><a class="btn" href="#/">Back to calendar</a>`;
+  const unit = S.state.unit;
+  // Groups come from the workout's own snapshot, never from the current split.
+  const groups = [...new Set([...w.muscles, ...w.exercises.map(e => e.muscle)])];
+  if (!groups.length) groups.push('general');
+
+  const sections = groups.map(mu => `
+    <section>
+      <h3>${esc(cap(mu))}</h3>
+      ${w.exercises.filter(e => e.muscle === mu).map(e => exerciseCard(w, e, unit)).join('')}
+      ${ui.adding === mu ? addExerciseForm(mu)
+        : `<button class="btn small" data-action="show-add" data-muscle="${esc(mu)}">+ Exercise</button>`}
+    </section>`).join('');
+
+  return `<a class="back" href="#/">‹ Calendar</a>
+    <h1>${esc(w.dayName)}</h1>
+    <div class="muted">${niceDate(w.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+      · Total <span id="w-total">${fmt(S.workoutVolume(w))}</span> ${unit}</div>
+    ${sections}
+    <button class="btn danger" data-action="del-workout">Delete workout</button>`;
+}
+
+function exerciseCard(w, e, unit) {
+  const last = S.lastTime(e.name, w.date);
+  const prev = e.sets[e.sets.length - 1] || last?.sets[0];
+  const n = e.sets.length;
+  const rows = e.sets.map((s, i) => `
+    <div class="set"><span class="n">${i + 1}</span>
+      <input type="number" inputmode="numeric" min="1" value="${s.reps}" data-action="edit-set" data-ex="${e.id}" data-i="${i}" data-f="reps" aria-label="Reps"> reps ×
+      <input type="number" inputmode="decimal" min="0" step="any" value="${s.weight || ''}" placeholder="BW" data-action="edit-set" data-ex="${e.id}" data-i="${i}" data-f="weight" aria-label="Weight"> ${unit}
+      <button class="icon" data-action="del-set" data-ex="${e.id}" data-i="${i}" aria-label="Delete set">✕</button>
+    </div>`).join('');
+
+  return `<div class="card">
+    <div class="ex-head"><strong>${esc(e.name)}</strong><span class="muted">${n} set${n === 1 ? '' : 's'}</span>
+      <button class="icon" data-action="del-ex" data-ex="${e.id}" aria-label="Delete exercise">✕</button></div>
+    ${last ? `<div class="last">Last time (${niceDate(last.date)}): ${last.sets.map(setText).join(', ')}</div>` : ''}
+    ${rows}
+    <div class="set add"><span class="n">+</span>
+      <input id="r-${e.id}" type="number" inputmode="numeric" min="1" placeholder="reps" value="${prev?.reps ?? ''}" aria-label="Reps"> reps ×
+      <input id="w-${e.id}" type="number" inputmode="decimal" min="0" step="any" placeholder="BW" value="${prev?.weight || ''}" aria-label="Weight"> ${unit}
+      <button class="btn small primary" data-action="add-set" data-ex="${e.id}">Add set</button>
+    </div>
+  </div>`;
+}
+
+function addExerciseForm(mu) {
+  return `<div class="card">
+    <input id="ex-name" list="ex-names" placeholder="Exercise name" autocomplete="off">
+    <datalist id="ex-names">${S.exerciseNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <div id="ex-preview" class="last" hidden></div>
+    <div class="row"><button class="btn" data-action="cancel-add">Cancel</button>
+    <button class="btn primary" data-action="add-ex" data-muscle="${esc(mu)}">Add</button></div>
+  </div>`;
+}
+
+function progressView() {
+  const unit = S.state.unit, names = S.exerciseNames();
+  if (!names.includes(ui.exercise)) ui.exercise = names[0];
+  const seg = (m, label) => `<button class="${ui.metric === m ? 'on' : ''}" data-action="metric" data-m="${m}">${label}</button>`;
+  return `<h1>Progress</h1>
+    <div class="card"><div class="muted">Total weight lifted</div><div class="big">${fmt(S.totalLifted())} ${unit}</div></div>
+    ${names.length ? `<div class="card">
+      <select data-action="pick-ex">${names.map(n => `<option ${n === ui.exercise ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <div class="seg">${seg('max', 'Heaviest weight')}${seg('volume', 'Total per workout')}</div>
+      ${lineChart(S.series(ui.exercise, ui.metric), unit)}
+      <div id="readout" class="muted center">Tap a point for its value</div>
+    </div>` : '<p class="muted">Log some sets to see graphs here.</p>'}`;
+}
+
+function splitView() {
+  const next = S.upNext(), all = S.allMuscles(), last = S.state.split.length - 1;
+  const days = S.state.split.map((d, i) => `
+    <div class="card">
+      <div class="day-head"><span class="muted">Day ${i + 1}</span>${d === next ? '<span class="tag">Up next</span>' : ''}
+        <span class="spacer"></span>
+        <button class="icon" data-action="move-day" data-id="${d.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up">▲</button>
+        <button class="icon" data-action="move-day" data-id="${d.id}" data-dir="1" ${i === last ? 'disabled' : ''} aria-label="Move down">▼</button>
+        <button class="icon" data-action="del-day" data-id="${d.id}" aria-label="Delete day">✕</button></div>
+      <input class="name" value="${esc(d.name)}" data-action="rename-day" data-id="${d.id}" aria-label="Day name">
+      <div class="chips">${all.map(m => `<button class="chip${d.muscles.includes(m) ? ' on' : ''}" data-action="toggle-muscle" data-id="${d.id}" data-m="${esc(m)}">${esc(cap(m))}</button>`).join('')}</div>
+    </div>`).join('');
+
+  return `<h1>Your split</h1>
+    <p class="muted">Changes here only affect future workouts.</p>
+    ${days}
+    <button class="btn primary" data-action="add-day">+ Add day</button>
+    <div class="card"><h3>Custom muscle groups</h3>
+      <div class="chips">${S.state.customMuscles.map(m => `<button class="chip" data-action="del-muscle" data-m="${esc(m)}">${esc(cap(m))} ✕</button>`).join('')}</div>
+      <div class="row"><input id="new-muscle" placeholder="e.g. forearms"><button class="btn" data-action="add-muscle">Add</button></div>
+    </div>`;
+}
+
+function settingsView() {
+  const u = S.state.unit;
+  return `<h1>Settings</h1>
+    <div class="card"><h3>Weight unit</h3>
+      <div class="seg"><button class="${u === 'kg' ? 'on' : ''}" data-action="unit" data-u="kg">kg</button>
+      <button class="${u === 'lb' ? 'on' : ''}" data-action="unit" data-u="lb">lb</button></div>
+      <p class="muted">Changes the label only. Numbers you logged stay as entered.</p></div>
+    <div class="card"><h3>Backup</h3>
+      <p class="muted">Your data lives only on this device. Export a backup regularly.</p>
+      <div class="row"><button class="btn primary" data-action="export">Export backup</button>
+      <label class="btn">Import backup<input type="file" accept="application/json,.json" data-action="import" hidden></label></div>
+      <p class="muted">${S.state.workouts.length} workouts logged.</p></div>`;
+}
+
+// ---------- events ----------
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action]');
+  if (!el || el.matches('input, select')) return;
+  const d = el.dataset, wid = workoutId();
+  switch (d.action) {
+    case 'start-today': {
+      const w = S.confirmWorkout(S.today(), S.upNext().id);
+      if (w) location.hash = `#/workout/${w.id}`;
+      return;
+    }
+    case 'day': {
+      const w = S.workoutOn(d.date);
+      if (w) location.hash = `#/workout/${w.id}`;
+      else if (!S.state.split.length) location.hash = '#/split';
+      else ui.logDate = d.date;
+      break;
+    }
+    case 'close-sheet': ui.logDate = null; break;
+    case 'confirm-log': {
+      const w = S.confirmWorkout(ui.logDate, $('#log-day').value);
+      ui.logDate = null;
+      if (w) { location.hash = `#/workout/${w.id}`; return; }
+      break;
+    }
+    case 'month': ui.month = new Date(ui.month.getFullYear(), ui.month.getMonth() + Number(d.dir), 1); break;
+
+    case 'show-add': ui.adding = d.muscle; break;
+    case 'cancel-add': ui.adding = null; break;
+    case 'add-ex': {
+      const name = $('#ex-name').value.trim();
+      if (!name) return $('#ex-name').focus();
+      S.addExercise(wid, d.muscle, name);
+      ui.adding = null;
+      break;
+    }
+    case 'del-ex':
+      if (!confirm('Delete this exercise and its sets?')) return;
+      S.deleteExercise(wid, d.ex);
+      break;
+    case 'add-set': {
+      const reps = parseInt($(`#r-${d.ex}`).value, 10);
+      if (!(reps > 0)) return $(`#r-${d.ex}`).focus();
+      S.addSet(wid, d.ex, reps, Math.max(0, parseFloat($(`#w-${d.ex}`).value) || 0));
+      break;
+    }
+    case 'del-set': S.deleteSet(wid, d.ex, Number(d.i)); break;
+    case 'del-workout':
+      if (!confirm('Delete this whole workout?')) return;
+      S.deleteWorkout(wid);
+      location.hash = '#/';
+      return;
+
+    case 'metric': ui.metric = d.m; break;
+    case 'point': $('#readout').textContent = d.label; return;
+
+    case 'add-day': S.addDay(); break;
+    case 'move-day': S.moveDay(d.id, Number(d.dir)); break;
+    case 'del-day':
+      if (!confirm('Delete this day from your split? Logged workouts are kept.')) return;
+      S.deleteDay(d.id);
+      break;
+    case 'toggle-muscle': S.toggleDayMuscle(d.id, d.m); break;
+    case 'add-muscle': S.addCustomMuscle($('#new-muscle').value); break;
+    case 'del-muscle':
+      if (!confirm(`Remove "${d.m}" from the list and from your split days? Logged workouts are kept.`)) return;
+      S.removeCustomMuscle(d.m);
+      break;
+
+    case 'unit': S.setUnit(d.u); break;
+    case 'export': exportBackup(); return;
+    default: return;
+  }
+  render();
+});
+
+// Inputs save on change without re-rendering, so a tap on another button isn't lost.
+document.addEventListener('change', e => {
+  const el = e.target, d = el.dataset;
+  switch (d.action) {
+    case 'edit-set': {
+      const wid = workoutId(), set = S.getWorkout(wid).exercises.find(x => x.id === d.ex).sets[d.i];
+      if (d.f === 'reps') {
+        const reps = parseInt(el.value, 10);
+        if (reps > 0) S.updateSet(wid, d.ex, Number(d.i), 'reps', reps);
+        else el.value = set.reps;
+      } else {
+        S.updateSet(wid, d.ex, Number(d.i), 'weight', Math.max(0, parseFloat(el.value) || 0));
+      }
+      $('#w-total').textContent = fmt(S.workoutVolume(S.getWorkout(wid)));
+      break;
+    }
+    case 'rename-day':
+      if (el.value.trim()) S.renameDay(d.id, el.value.trim());
+      else el.value = S.state.split.find(x => x.id === d.id).name;
+      break;
+    case 'pick-ex': ui.exercise = el.value; render(); break;
+    case 'import': importBackup(el.files[0]); el.value = ''; break;
+  }
+});
+
+// Live "last time" preview while typing an exercise name.
+document.addEventListener('input', e => {
+  if (e.target.id !== 'ex-name') return;
+  const w = S.getWorkout(workoutId()), last = S.lastTime(e.target.value, w.date), box = $('#ex-preview');
+  box.hidden = !last;
+  if (last) box.textContent = `Last time (${niceDate(last.date)}): ${last.sets.map(setText).join(', ')}`;
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'ex-name') $('[data-action="add-ex"]').click();
+  if (e.target.id === 'new-muscle') $('[data-action="add-muscle"]').click();
+});
+
+// ---------- backup ----------
+
+function exportBackup() {
+  const blob = new Blob([S.exportJSON()], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `workouts-${S.today()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function importBackup(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    JSON.parse(text); // fail early on non-JSON
+    if (!confirm('Replace ALL current data with this backup?')) return;
+    S.importJSON(text);
+    alert('Backup imported.');
+    render();
+  } catch (err) {
+    alert(`Import failed: ${err.message}`);
+  }
+}
+
+// ---------- start ----------
+
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+render();
