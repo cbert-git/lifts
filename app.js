@@ -34,8 +34,10 @@ const shortDate = d => d.toLocaleDateString(undefined, { month: 'short', day: 'n
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (Math.round(n * 100) / 100).toLocaleString();
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-function niceDate(ymd, opts = { month: 'short', day: 'numeric' }) {
+// Short dates ("Oct 29") add the year when it isn't this year ("Dec 31, 2025").
+function niceDate(ymd, opts) {
   const [y, m, d] = ymd.split('-').map(Number);
+  opts ??= { month: 'short', day: 'numeric', ...(y !== new Date().getFullYear() && { year: 'numeric' }) };
   return new Date(y, m - 1, d).toLocaleDateString(undefined, opts);
 }
 const setText = s => `${s.reps}×${s.weight ? fmt(s.weight) : 'BW'}`;
