@@ -430,70 +430,42 @@ const FULL = {
     ${crown(k)}`,
 };
 
-// ---------- simplified chip versions (no gradients beyond two tones) ----------
+// ---------- chip icons: one bold shape in the rank colour + one contrasting symbol ----------
 
-const S_OUT = 'M32 6L52 12V30C52 44 43 52 32 58C21 52 12 44 12 30V12Z';
-const S_IN = 'M32 14L45 18V31C45 40 40 46 32 50C24 46 19 40 19 31V18Z';
-const smallShield = (rimHi, rimLo, inL, inR, id) => `
-  <defs><linearGradient id="${id}r" x1="0" y1="0" x2="1" y2="1"><stop offset=".45" stop-color="${rimHi}"/><stop offset=".55" stop-color="${rimLo}"/></linearGradient>
-  <clipPath id="${id}c"><path d="${S_IN}"/></clipPath></defs>
-  <path d="${S_OUT}" fill="url(#${id}r)" stroke="${EDGE}" stroke-width="2.4" stroke-linejoin="round"/>
-  <g clip-path="url(#${id}c)"><rect width="32" height="64" fill="${inL}"/><rect x="32" width="32" height="64" fill="${inR}"/></g>`;
+const CHIP_SHIELD = 'M32 4L55 11V30C55 45 45 54 32 61C19 54 9 45 9 30V11Z';
+const two = (id, hi, lo) => `<defs><linearGradient id="${id}t" x1="0" y1="0" x2="1" y2="1">
+  <stop offset=".5" stop-color="${hi}"/><stop offset=".5" stop-color="${lo}"/></linearGradient></defs>`;
+const bold = (id, d, hi, lo) => `${two(id, hi, lo)}<path d="${d}" fill="url(#${id}t)" stroke="${EDGE}" stroke-width="3.5" stroke-linejoin="round"/>`;
+const shieldChip = (id, hi, lo, sym) => `${bold(id, CHIP_SHIELD, hi, lo)}${sym}`;
+const WINGL = 'M31 42C23 42 14 35 11 21C17 25 21 25 23 21C25 26 28 28 31 27Z';
 
-const SMALL = {
-  0: id => `${smallShield('#9aa0a7', '#41464c', '#8a5c34', '#6b4426', id)}
-    <path d="M25.5 15V48M32 14V50M38.5 15V48" stroke="${EDGE}" stroke-width="2"/>
-    <path d="M18 29H46" stroke="#5a6067" stroke-width="4"/><path d="M18 29H46" stroke="${EDGE}" stroke-width="1" transform="translate(0 2.4)"/>`,
-  1: id => `${smallShield('#e0a86f', '#6e4019', '#c08550', '#8f5a2c', id)}
-    <g transform="translate(31 35) rotate(32)">
-      <path d="M0 -27V31" stroke="${EDGE}" stroke-width="7" stroke-linecap="round"/><path d="M0 -26V30" stroke="#a9784a" stroke-width="3.4"/>
-      <path d="M2 -30L9 -30C13 -36 19 -38.5 24 -37.5C20 -28 20 -13 24 -4C19 -3 13 -5.5 9 -11.5L2 -11.5Z" fill="#cfd4d9" stroke="${EDGE}" stroke-width="2.4" stroke-linejoin="round"/></g>`,
-  4: id => `<path d="M18 17L0 13L5 24L1 27L13 35Z" fill="#c9ced4" stroke="${EDGE}" stroke-width="2.2" stroke-linejoin="round"/>
-    <path d="M46 17L64 13L59 24L63 27L51 35Z" fill="#c9ced4" stroke="${EDGE}" stroke-width="2.2" stroke-linejoin="round"/>
-    ${smallShield('#c4ead8', '#3b6e5a', '#8cc4ab', '#5f957d', id)}
-    <path d="M32 24L39 34L32 44L25 34Z" fill="#e3e7eb" stroke="${EDGE}" stroke-width="2"/>
-    <path d="M22 15L23 3L28 8L32 1L36 8L41 3L42 15Z" fill="#f0cf6a" stroke="${EDGE}" stroke-width="2.2" stroke-linejoin="round"/>`,
-  5: () => `<path d="M8 22L19 6H45L56 22L32 61Z" fill="#5f9fe0" stroke="${EDGE}" stroke-width="2.6" stroke-linejoin="round"/>
-    <path d="M8 22L19 6H32V22Z" fill="#cfe6ff"/><path d="M32 22V61L8 22Z" fill="#8cc0f5"/><path d="M32 22V61L56 22Z" fill="#2a5ea3"/>
-    <path d="M8 22H56" stroke="${EDGE}" stroke-width="1.6"/>
-    <path d="M8 22L19 6H45L56 22L32 61Z" fill="none" stroke="${EDGE}" stroke-width="2.6" stroke-linejoin="round"/>
-    <circle cx="8" cy="22" r="4" fill="#9aa1a9" stroke="${EDGE}" stroke-width="2"/><circle cx="56" cy="22" r="4" fill="#9aa1a9" stroke="${EDGE}" stroke-width="2"/>`,
-  6: id => `${smallShield('#c6a3ea', '#45226e', '#8d5dc4', '#5c378a', id)}
-    <path d="M31 18C28 12 29 6 33 1C33 6 37 7 41 5C39 10 37 15 34 18Z" fill="#a868e8" stroke="${EDGE}" stroke-width="2" stroke-linejoin="round"/>
-    <path d="M20 24C20 20 25 17.5 32 17.5C39 17.5 44 20 44 24V46C44 50 38 53 32 53.5C26 53 20 50 20 46Z" fill="#9aa1a9" stroke="${EDGE}" stroke-width="2.2"/>
-    <path d="M32 17.5C25 17.5 20 20 20 24V46C20 50 26 53 32 53.5Z" fill="#cdd2d8"/>
-    <path d="M22 30H42V34.5H22Z" fill="${EDGE}"/>
-    <path d="M30.5 18V53H33.5V18Z" fill="#e0b84f"/>`,
-  7: () => `<path d="M32 -1C36 5 42 5 43 10C48 7 53 12 52 17C57 19 58 26 54 30L50 44H14L10 30C6 26 7 19 12 17C11 12 16 7 21 10C22 5 28 5 32 -1Z" fill="#f08a2a" stroke="${EDGE}" stroke-width="2.2" stroke-linejoin="round"/>
-    <path d="M32 7C35 12 40 12 40 17C43 19 42 24 40 26H24C22 24 21 19 24 17C24 12 29 12 32 7Z" fill="#ffe27a"/>
-    <path d="M4 22C9 17 15 16 21 17L22 46C16 45 10 47 6 50Z" fill="#b03a31" stroke="${EDGE}" stroke-width="2.2" stroke-linejoin="round"/>
-    <path d="M60 22C55 17 49 16 43 17L42 46C48 45 54 47 58 50Z" fill="#b03a31" stroke="${EDGE}" stroke-width="2.2" stroke-linejoin="round"/>
-    <path d="M32 34V61" stroke="${EDGE}" stroke-width="8" stroke-linecap="round"/><path d="M32 35V59" stroke="#76482a" stroke-width="4"/>
-    <path d="M14 18L18 16H46L50 18L52 26L50 34L46 36H18L14 34L12 26Z" fill="#b9c0c7" stroke="${EDGE}" stroke-width="2.4" stroke-linejoin="round"/>
-    <path d="M28 16H36V36H28Z" fill="#e0b84f" stroke="${EDGE}" stroke-width="1.6"/>`,
-  8: () => `<path d="M20 26L0 8L4 20L0 22L8 32L5 35L15 40L22 34Z" fill="#f1dfa8" stroke="${EDGE}" stroke-width="2.2" stroke-linejoin="round"/>
-    <path d="M44 26L64 8L60 20L64 22L56 32L59 35L49 40L42 34Z" fill="#f1dfa8" stroke="${EDGE}" stroke-width="2.2" stroke-linejoin="round"/>
-    <circle cx="32" cy="35" r="18" fill="#d0a94e" stroke="${EDGE}" stroke-width="2.4"/>
-    <circle cx="32" cy="35" r="12.5" fill="#f4ecd8"/>
-    <path d="M37 22L25 37H31.5L27 50L40 32H34L39 22Z" fill="#f2bf3a" stroke="${EDGE}" stroke-width="2" stroke-linejoin="round"/>`,
-  2: id => `${smallShield('#e3e7eb', '#7d848d', '#b9c0c8', '#8a919a', id)}
-    ${[-38, 38].map(a => `<g transform="translate(32 33) rotate(${a})">
-      <path d="M0 -18V30" stroke="${EDGE}" stroke-width="6" stroke-linecap="round"/>
-      <path d="M0 -18V29" stroke="#a9784a" stroke-width="3"/>
-      <path d="M0 -40L7 -25L0 -18L-7 -25Z" fill="#e8ecf0" stroke="${EDGE}" stroke-width="2.2" stroke-linejoin="round"/></g>`).join('')}`,
-  3: id => `${smallShield('#f3d98a', '#8e6120', '#dcb558', '#a6772b', id)}
-    ${[-42, 42].map(a => `<g transform="translate(32 34) rotate(${a})">
-      <path d="M0 -36L5 -29V5H-5V-29Z" fill="#e3e7eb" stroke="${EDGE}" stroke-width="2.2" stroke-linejoin="round"/>
-      <path d="M-12 7.5H12" stroke="${EDGE}" stroke-width="7" stroke-linecap="round"/>
-      <path d="M-11 7.5H11" stroke="#dcb558" stroke-width="3.6" stroke-linecap="round"/>
-      <path d="M0 10V22" stroke="${EDGE}" stroke-width="6" stroke-linecap="round"/></g>`).join('')}
-    <path d="M22 15L23 3L28 8L32 1L36 8L41 3L42 15Z" fill="#f0cf6a" stroke="${EDGE}" stroke-width="2.2" stroke-linejoin="round"/>`,
+const CHIP = {
+  0: id => shieldChip(id, '#9a6a3a', '#6b4422',
+    '<path d="M25 17V50M39 17V50" stroke="#f3e2c7" stroke-width="5" stroke-linecap="round"/>'),
+  1: id => shieldChip(id, '#d99256', '#9a5b26',
+    `<path d="M25 14V52" stroke="#fff3e3" stroke-width="5" stroke-linecap="round"/>
+     <path d="M27 18H33C39 14 45 15 48 19C45 27 45 35 48 43C45 47 39 48 33 44H27Z" fill="#fff3e3"/>`),
+  2: id => shieldChip(id, '#e4e9ee', '#9aa3ad',
+    '<path d="M32 11L42 29L35 33V52H29V33L22 29Z" fill="#262b31"/>'),
+  3: id => shieldChip(id, '#f7cf4a', '#c48f0c',
+    '<path d="M16 41L14 19L24 28L32 14L40 28L50 19L48 41Z" fill="#3a2706"/><path d="M16 45H48" stroke="#3a2706" stroke-width="4.5" stroke-linecap="round"/>'),
+  4: id => shieldChip(id, '#7fe0b8', '#2fa57a',
+    `<path d="${WINGL}" fill="#0f3b2c"/><path d="${WINGL}" fill="#0f3b2c" transform="translate(64 0) scale(-1 1)"/>`),
+  5: id => `${bold(id, 'M7 22L19 6H45L57 22L32 60Z', '#69a8f0', '#1f5bc4')}
+    <path d="M32 17L35.5 29L47 32.5L35.5 36L32 48L28.5 36L17 32.5L28.5 29Z" fill="#ffffff"/>`,
+  6: id => shieldChip(id, '#a660e6', '#6a22b8',
+    `<path d="M20 23C20 16 25 12.5 32 12.5S44 16 44 23V45C44 49 38 51.5 32 51.5S20 49 20 45Z" fill="#ffffff"/>
+     <path d="M23 28.5H41" stroke="#6a22b8" stroke-width="4" stroke-linecap="round"/><path d="M32 33V47" stroke="#6a22b8" stroke-width="3" stroke-linecap="round"/>`),
+  7: id => shieldChip(id, '#ec5a50', '#a50f1c',
+    '<rect x="16" y="15" width="32" height="15" rx="3" fill="#ffffff"/><rect x="29" y="30" width="6" height="22" rx="2.5" fill="#ffffff"/>'),
+  8: id => `${two(id, '#fff8e2', '#e2b93f')}<circle cx="32" cy="32" r="27" fill="url(#${id}t)" stroke="${EDGE}" stroke-width="3.5"/>
+    <path d="M37 10L21 35H31L26 54L43 27H33Z" fill="#3a2706"/>`,
 };
 
 export function badge(index, size = 36) {
   const id = `nb${++n}`;
-  if (size < 30 && SMALL[index]) {
-    return `<svg class="badge" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">${SMALL[index](id)}</svg>`;
+  if (size < 30 && CHIP[index]) {
+    return `<svg class="badge chip-badge" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">${CHIP[index](id)}</svg>`;
   }
   const k = kit(id);
   const body = FULL[index](k);

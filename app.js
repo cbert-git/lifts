@@ -22,7 +22,8 @@ function loadPrefs() {
 const savePrefs = () => localStorage.setItem(UI_KEY, JSON.stringify({ view: ui.view, days: ui.days }));
 
 // Screen-only state. The selected date always starts at today.
-const ui = { anchor: startOfDay(new Date()), ...loadPrefs(), logDate: null, adding: null, exercise: null, metric: 'max' };
+// `selected` is the tapped day shown under the grid; it starts at today.
+const ui = { anchor: startOfDay(new Date()), ...loadPrefs(), selected: S.today(), logDate: null, adding: null, exercise: null, metric: 'max', asking: false };
 
 // ---------- formatting ----------
 
@@ -111,38 +112,51 @@ function calendarView() {
 // Body of the calendar card for the current view. Only logged workouts are shown;
 // nothing is ever planned on future days.
 function calendarBody(t) {
-  const a = ui.anchor;
-  if (ui.view === 'day') return { label: a.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }), ...dayDetail(S.ymd(a), t) };
-  if (ui.view === 'week') {
-    const start = startOfWeek(a);
-    return { label: `${shortDate(start)} – ${shortDate(addDays(start, 6))}`, body: dayRows(start, 7, t) };
+  const a = ui.anchor, [start, end] = visibleRange();
+  if (ui.view === 'day') {
+    const ds = S.ymd(a), w = S.workoutOn(ds), c = dayContent(ds, t);
+    return {
+      label: a.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
+      body: `<div class="day big${w ? ' done' : ''}${ds === t ? ' today' : ''}">${c.body}</div>`,
+      foot: c.foot,
+    };
   }
-  if (ui.view === 'custom') {
-    const start = addDays(a, -(ui.days - 1));
-    const foot = `<div class="stepper">
-      <button class="icon round" data-action="custom-days" data-dir="-1" ${ui.days <= 2 ? 'disabled' : ''} aria-label="Fewer days">−</button>
-      <span><b>${ui.days}</b> days</span>
-      <button class="icon round" data-action="custom-days" data-dir="1" ${ui.days >= 30 ? 'disabled' : ''} aria-label="More days">+</button></div>`;
-    return { label: `${shortDate(start)} – ${shortDate(a)}`, body: dayRows(start, ui.days, t), foot };
+  let label, cells;
+  if (ui.view === 'month') {
+    label = a.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    cells = '<div></div>'.repeat((start.getDay() + 6) % 7);
+    for (let d = start; d <= end; d = addDays(d, 1)) cells += tile(d, t, false);
+  } else {
+    // Week (one row) and Custom (however many days, ending on the selected date), lined up under weekdays.
+    label = `${shortDate(start)} – ${shortDate(end)}`;
+    cells = '<div></div>'.repeat((start.getDay() + 6) % 7);
+    for (let d = start; d <= end; d = addDays(d, 1)) cells += tile(d, t, ui.view === 'custom' && +d === +start);
   }
-  // month grid
-  const y = a.getFullYear(), m = a.getMonth();
-  const offset = (new Date(y, m, 1).getDay() + 6) % 7; // Monday first
-  const days = new Date(y, m + 1, 0).getDate();
-  let cells = '<div></div>'.repeat(offset);
-  for (let d = 1; d <= days; d++) {
-    const date = S.ymd(new Date(y, m, d)), w = S.workoutOn(date);
-    cells += `<button class="day${w ? ' done' : ''}${date === t ? ' today' : ''}" data-action="day" data-date="${date}" ${date > t ? 'disabled' : ''}>
-      <span>${d}</span>${w ? `<small>${esc(w.dayName)}</small>` : ''}</button>`;
-  }
-  return {
-    label: a.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
-    body: `<div class="grid">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="wd">${d}</div>`).join('')}${cells}</div>`,
-  };
+  const grid = `<div class="grid">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="wd">${d}</div>`).join('')}${cells}</div>`;
+  return { label, body: grid + dayPanel(t), foot: ui.view === 'custom' ? customControls() : '' };
 }
 
-// Day view: that date's muscle groups and logged sets; Start only on today.
-function dayDetail(ds, t) {
+// First and last date shown by the current view.
+function visibleRange() {
+  const a = ui.anchor;
+  if (ui.view === 'day') return [a, a];
+  if (ui.view === 'week') { const s = startOfWeek(a); return [s, addDays(s, 6)]; }
+  if (ui.view === 'custom') return [addDays(a, -(ui.days - 1)), a];
+  return [new Date(a.getFullYear(), a.getMonth(), 1), new Date(a.getFullYear(), a.getMonth() + 1, 0)];
+}
+const inView = ds => { const [s, e] = visibleRange(); return !!ds && ds >= S.ymd(s) && ds <= S.ymd(e); };
+
+// One day tile, the same in Week, Month and Custom. Future days can't be picked.
+function tile(d, t, withMonth) {
+  const ds = S.ymd(d), w = S.workoutOn(ds);
+  const mon = withMonth || d.getDate() === 1 ? `<em>${d.toLocaleDateString(undefined, { month: 'short' })}</em>` : '';
+  return `<button class="day${w ? ' done' : ''}${ds === t ? ' today' : ''}${ds === ui.selected ? ' selected' : ''}" data-action="pick-day" data-date="${ds}" ${ds > t ? 'disabled' : ''}
+    aria-label="${d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${w ? `, ${esc(w.dayName)}` : ''}">
+    <span>${mon}${d.getDate()}</span>${w ? `<small>${esc(w.dayName)}</small>` : ''}</button>`;
+}
+
+// A day's muscles and sets, used by the Day tile and the panel under the grid.
+function dayContent(ds, t) {
   const w = S.workoutOn(ds);
   if (w) {
     const exs = w.exercises.length ? w.exercises.map(e => `<div class="set-row day-ex"><span class="ex-name">${esc(e.name)}</span>
@@ -153,14 +167,7 @@ function dayDetail(ds, t) {
       foot: `<div class="end"><a class="btn primary" href="#/workout/${w.id}">Open workout</a></div>`,
     };
   }
-  if (ds === t) {
-    const next = S.upNext();
-    if (!next) return { body: '<p class="muted">Set up your split to start a workout.</p>' };
-    return {
-      body: `<p class="muted">Nothing logged yet. Up next: <b>${esc(next.name)}</b></p><div class="chips">${chips(next.muscles)}</div>`,
-      foot: '<div class="end"><button class="btn primary" data-action="start-today">Start today</button></div>',
-    };
-  }
+  if (ds === t) return { body: '<p class="muted">Nothing logged yet.</p>' };
   if (ds < t) {
     return {
       body: '<p class="muted">Nothing logged.</p>',
@@ -170,19 +177,27 @@ function dayDetail(ds, t) {
   return { body: '<p class="muted">Nothing planned.</p>' };
 }
 
-// Week and Custom: one row per date with that day's muscle chips.
-function dayRows(start, n, t) {
-  const rows = [];
-  for (let i = 0; i < n; i++) {
-    const d = addDays(start, i), ds = S.ymd(d), w = S.workoutOn(ds), future = ds > t;
-    rows.push(`<button class="day-row${w ? ' done' : ''}${ds === t ? ' today' : ''}" data-action="day" data-date="${ds}" ${future ? 'disabled' : ''}>
-      <span class="dr-date"><small>${d.toLocaleDateString(undefined, { weekday: 'short' })}</small><b>${d.getDate()}</b></span>
-      <span class="dr-main">${w
-        ? `<span class="dr-name">${esc(w.dayName)}</span><span class="chips">${chips(w.muscles)}</span>`
-        : `<span class="muted">${future ? '' : 'Nothing logged'}</span>`}</span>
-    </button>`);
-  }
-  return `<div class="day-list">${rows.join('')}</div>`;
+// Details of the tapped day, under the grid.
+function dayPanel(t) {
+  if (!inView(ui.selected)) return '';
+  const c = dayContent(ui.selected, t);
+  return `<div class="day-panel">
+    <div class="dp-date">${niceDate(ui.selected, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
+    ${c.body}${c.foot ? `<div class="dp-actions">${c.foot}</div>` : ''}</div>`;
+}
+
+// Custom: − [days] + and quick picks. The number can be typed (2–30).
+function customControls() {
+  return `<div class="custom-ctl">
+    <div class="stepper">
+      <button class="icon round" data-action="custom-days" data-dir="-1" ${ui.days <= 2 ? 'disabled' : ''} aria-label="Fewer days">−</button>
+      <label><input class="days-input" type="number" inputmode="numeric" min="2" max="30" step="1" value="${ui.days}"
+        data-action="custom-days-input" aria-label="Number of days, 2 to 30"> days</label>
+      <button class="icon round" data-action="custom-days" data-dir="1" ${ui.days >= 30 ? 'disabled' : ''} aria-label="More days">+</button>
+    </div>
+    <div class="chips presets">${[7, 14, 30].map(n =>
+      `<button class="chip${ui.days === n ? ' on' : ''}" data-action="custom-preset" data-n="${n}">${n}</button>`).join('')}</div>
+  </div>`;
 }
 
 function workoutView(id) {
@@ -269,6 +284,98 @@ function readWeight(el, lift) {
   return { value: n };
 }
 
+// ---------- typo check ----------
+
+// Heaviest weight for this exercise in workouts dated before this one (0 if none).
+function earlierBest(name, date) {
+  let best = 0;
+  for (const w of S.state.workouts) {
+    if (w.date >= date) continue;
+    for (const e of w.exercises) if (sameName(e.name, name)) for (const s of e.sets) best = Math.max(best, s.weight || 0);
+  }
+  return best;
+}
+
+// Reasons a set looks like a typo: over 1,000 lb, more than double the earlier best, or Olympian.
+function typoWarnings(ex, w, reps, weight) {
+  const out = [];
+  if (weight > 1000) out.push(['heavy', `${fmt(weight)} lb is over 1,000 lb.`]);
+  const best = earlierBest(ex.name, w.date);
+  if (best > 0 && weight > 2 * best) out.push(['double', `That's more than double your earlier best of ${fmt(best)} lb.`]);
+  const lift = S.liftFor(ex), bw = S.state.bodyweight;
+  if (lift && bw > 0) {
+    const e = R.e1rm(reps, weight, lift, bw), th = R.thresholds(lift, bw);
+    if (e !== null && e >= th[th.length - 1]) out.push(['olympian', `That would rank ${R.RANKS[R.RANKS.length - 1]} on ${lift.name}.`]);
+  }
+  return out;
+}
+
+// In-app confirm popup. Resolves true for "Save anyway", false for "Fix it", Esc or a tap outside.
+function confirmDialog({ title, lines, ok = 'Save anyway', cancel = 'Fix it' }) {
+  return new Promise(resolve => {
+    const wrap = document.createElement('div');
+    wrap.className = 'dialog-wrap';
+    wrap.innerHTML = `<div class="backdrop" data-close></div>
+      <div class="card split dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+        <div class="card-head"><span class="title" id="dlg-title">${esc(title)}</span></div>
+        <div class="card-body">${lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>
+        <div class="card-foot"><div class="end">
+          <button class="btn ghost" data-no>${esc(cancel)}</button><button class="btn primary" data-yes>${esc(ok)}</button>
+        </div></div></div>`;
+    const done = v => { document.removeEventListener('keydown', onKey, true); wrap.remove(); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } };
+    wrap.addEventListener('click', e => {
+      e.stopPropagation();
+      if (e.target.closest('[data-yes]')) done(true);
+      else if (e.target.closest('[data-no]') || e.target.hasAttribute('data-close')) done(false);
+    });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(wrap);
+    wrap.querySelector('[data-no]').focus();
+  });
+}
+
+const typoTitle = (reps, weight) => `Is ${reps} × ${fmt(weight)} lb right?`;
+
+// Add a set after the typo check; the rank-up plays only once it's saved.
+async function addSetChecked(wid, ex, reps, weight, repsEl, weightEl) {
+  const warn = typoWarnings(ex, S.getWorkout(wid), reps, weight);
+  if (warn.length) {
+    ui.asking = true;
+    const ok = await confirmDialog({ title: typoTitle(reps, weight), lines: warn.map(x => x[1]) });
+    ui.asking = false;
+    if (!ok) { weightEl.focus(); return; }   // nothing saved; the typed values stay
+  }
+  const before = rankNow(ex);
+  if (!S.addSet(wid, ex.id, reps, weight)) { showSetError(ex.id, "This set couldn't be saved.", repsEl); return; }
+  render();
+  celebrate(before, ex);
+}
+
+// Edit a set after the typo check. Only asks about problems the edit adds.
+async function editSetChecked(wid, ex, i, field, value, el) {
+  const set = ex.sets[i];
+  if (!set) return;
+  const after = { ...set, [field]: value }, w = S.getWorkout(wid);
+  const had = new Set(typoWarnings(ex, w, set.reps, set.weight).map(x => x[0]));
+  const warn = typoWarnings(ex, w, after.reps, after.weight).filter(x => !had.has(x[0]));
+  if (warn.length) {
+    ui.asking = true;
+    const ok = await confirmDialog({ title: typoTitle(after.reps, after.weight), lines: warn.map(x => x[1]) });
+    ui.asking = false;
+    if (!ok) { showSetError(ex.id, `Not saved. Fix the ${field}, or change it again to confirm.`, el); el.focus(); return; }
+  }
+  const before = rankNow(ex);
+  if (!S.updateSet(wid, ex.id, i, field, value)) { showSetError(ex.id, "This change couldn't be saved.", el); return; }
+  clearSetError(ex.id, el);
+  $('#w-total').textContent = fmt(S.workoutVolume(S.getWorkout(wid)));
+  if (celebrate(before, ex)) {
+    // Refresh the rank chip next to the name without re-rendering the inputs.
+    const chip = el.closest('.card')?.querySelector('.rank-chip');
+    if (chip) chip.outerHTML = miniRank(ex);
+  }
+}
+
 function showSetError(eid, message, el) {
   const box = $(`#err-${eid}`);
   box.textContent = message;
@@ -326,7 +433,7 @@ function celebrate(before, ex) {
 // Small badge next to an exercise name in the workout view.
 function miniRank(e) {
   const r = rankOf(savedEntry(e.muscle, e.name));
-  return r && r.best !== null ? `<span class="rank-chip">${badge(r.index, 18)}${r.name}</span>` : '';
+  return r && r.best !== null ? `<span class="rank-chip">${badge(r.index, 22)}${r.name}</span>` : '';
 }
 
 function rankText(r) {
@@ -430,7 +537,7 @@ function splitView() {
     ${splitCard}
     <h3>Days in ${esc(split.name)}</h3>
     ${days}
-    <button class="btn primary" data-action="add-day">+ Add day</button>
+    <button class="btn primary add-day" data-action="add-day">+ Add day</button>
     ${savedCard}
     <div class="card"><h3>Custom muscle groups</h3>
       <div class="chips">${S.state.customMuscles.map(m => `<button class="chip" data-action="del-muscle" data-m="${esc(m)}">${esc(cap(m))} ✕</button>`).join('')}</div>
@@ -486,6 +593,14 @@ document.addEventListener('click', e => {
     case 'cal-view':
       if (!CAL_VIEWS.includes(d.v)) return;
       ui.view = d.v;
+      if (!inView(ui.selected)) ui.selected = inView(S.today()) ? S.today() : null;
+      savePrefs();
+      break;
+    case 'pick-day':
+      ui.selected = d.date;
+      break;
+    case 'custom-preset':
+      ui.days = clampDays(Number(d.n));
       savePrefs();
       break;
     case 'cal-move': {
@@ -497,6 +612,7 @@ document.addEventListener('click', e => {
       } else {
         ui.anchor = addDays(a, dir * ({ day: 1, week: 7, custom: ui.days }[ui.view]));
       }
+      if (!inView(ui.selected)) ui.selected = null;
       break;
     }
     case 'custom-days':
@@ -530,10 +646,8 @@ document.addEventListener('click', e => {
       clearSetError(d.ex, repsEl);
       const weight = readWeight(weightEl, S.liftFor(ex));
       if (weight.error) { showSetError(d.ex, weight.error, weightEl); weightEl.focus(); return; }
-      const before = rankNow(ex);
-      if (!S.addSet(wid, d.ex, reps.value, weight.value)) { showSetError(d.ex, "This set couldn't be saved.", repsEl); return; }
-      render();
-      celebrate(before, ex);
+      if (ui.asking) return;
+      addSetChecked(wid, ex, reps.value, weight.value, repsEl, weightEl);
       return;
     }
     case 'del-set': S.deleteSet(wid, d.ex, Number(d.i)); break;
@@ -589,15 +703,8 @@ document.addEventListener('change', e => {
       const wid = workoutId(), ex = S.getWorkout(wid).exercises.find(x => x.id === d.ex);
       const read = d.f === 'reps' ? readReps(el) : readWeight(el, S.liftFor(ex));
       if (read.error) { showSetError(d.ex, read.error, el); break; }
-      const before = rankNow(ex);
-      if (!S.updateSet(wid, d.ex, Number(d.i), d.f, read.value)) { showSetError(d.ex, "This change couldn't be saved.", el); break; }
-      clearSetError(d.ex, el);
-      $('#w-total').textContent = fmt(S.workoutVolume(S.getWorkout(wid)));
-      if (celebrate(before, ex)) {
-        // Refresh the rank chip next to the name without re-rendering the inputs.
-        const chip = el.closest('.card')?.querySelector('.rank-chip');
-        if (chip) chip.outerHTML = miniRank(ex);
-      }
+      if (ui.asking) break;
+      editSetChecked(wid, ex, Number(d.i), d.f, read.value, el);
       break;
     }
     case 'rename-day':
@@ -617,6 +724,15 @@ document.addEventListener('change', e => {
       if (!name || name === ex.name) { el.value = ex.name; break; }
       if (!confirm(`Rename "${ex.name}" to "${name}"? Logged workouts will use the new name too.`)) { el.value = ex.name; break; }
       S.renameSaved(d.id, name);
+      render();
+      break;
+    }
+    case 'custom-days-input': {
+      // Typed day count: whole number from 2 to 30; anything unreadable puts the old value back.
+      const n = Number(el.value.trim());
+      if (el.value.trim() === '' || el.validity.badInput || !Number.isFinite(n)) { el.value = ui.days; break; }
+      ui.days = clampDays(Math.round(n));
+      savePrefs();
       render();
       break;
     }

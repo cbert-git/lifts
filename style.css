@@ -111,21 +111,6 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
 .month { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0 10px; }
 .month strong { text-align: center; font-size: .98rem; }
 .month .icon { font-size: 1.4rem; line-height: 1; }
-.day-list { display: flex; flex-direction: column; gap: 6px; }
-.day-row {
-  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--r-ctl);
-  background: var(--inset); color: var(--text); font: inherit; text-align: left; cursor: pointer;
-}
-.day-row.today { box-shadow: inset 0 0 0 2px var(--accent); }
-.day-row:disabled { opacity: .4; cursor: default; }
-.dr-date { display: flex; flex-direction: column; align-items: center; width: 36px; flex: none; line-height: 1.1; }
-.dr-date small { color: var(--muted); font-size: .7rem; text-transform: uppercase; letter-spacing: .03em; }
-.dr-date b { font-size: 1.1rem; }
-.day-row.done .dr-date b { color: var(--yellow); }
-.dr-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.dr-name { font-weight: 700; }
-.dr-main .chips { margin: 4px 0 0; }
-.dr-main .chip { font-size: .72rem; padding: 3px 9px; }
 .day-ex { display: flex; justify-content: space-between; gap: 10px; }
 .day-ex .ex-name { font-weight: 700; }
 .day-ex span:last-child { color: var(--yellow); font-weight: 600; text-align: right; }
@@ -232,10 +217,10 @@ body.ru-open { overflow: hidden; }
   background: radial-gradient(circle at 50% 42%, var(--light) 0%, var(--dark) 70%, #0c0c0d 130%);
 }
 .ru-stack { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 24px; margin-top: -6vh; }
-.ru-badge svg { display: block; width: min(180px, 46vw); height: auto; filter: drop-shadow(0 10px 30px #0007); }
+.ru-badge svg { display: block; width: min(60vw, 360px); height: auto; filter: drop-shadow(0 10px 30px #0007); }
 .ru-new .ru-badge svg { filter: drop-shadow(0 0 28px #fff8) drop-shadow(0 10px 30px #0006); }
-.ru-kicker { font-size: .85rem; font-weight: 800; letter-spacing: .25em; text-transform: uppercase; opacity: .8; margin-bottom: 18px; }
-.ru-lift { font-size: 1.05rem; font-weight: 600; margin-top: 22px; opacity: .85; }
+.ru-kicker { font-size: .85rem; font-weight: 800; letter-spacing: .25em; text-transform: uppercase; opacity: .8; margin-bottom: 14px; }
+.ru-lift { font-size: 1.05rem; font-weight: 600; margin-top: 16px; opacity: .85; }
 .ru-rank { font-size: 2.4rem; font-weight: 800; letter-spacing: .02em; }
 .ru-old .ru-lift { visibility: hidden; }
 .ru-cracks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -256,3 +241,43 @@ body.ru-open { overflow: hidden; }
   box-shadow: 0 8px 24px #0006;
 }
 .ru-skip[hidden], .ru-continue[hidden] { display: none; }
+
+/* ---------- calendar tiles, day details, custom range ---------- */
+.day > span { font-weight: 700; line-height: 1.2; }
+.day > span em { font-style: normal; font-size: .62rem; font-weight: 700; margin-right: 2px; opacity: .8; text-transform: uppercase; }
+.day.selected { box-shadow: inset 0 0 0 2px #fff; }
+.day.today.selected { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 4px #fff; }
+.day.big {
+  aspect-ratio: auto; cursor: default; align-items: stretch; text-align: left; gap: 10px;
+  padding: 14px; overflow: visible; display: flex; flex-direction: column;
+}
+.day.big.done { background: var(--footer); box-shadow: inset 4px 0 0 var(--accent); }
+.day.big.done.today { box-shadow: inset 4px 0 0 var(--accent), inset 0 0 0 2px var(--accent); }
+.day.big p, .day-panel p { margin: 0; }
+.day.big .chips, .day-panel .chips { margin: 0; }
+.day-panel {
+  display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 14px;
+  background: var(--footer); border-radius: var(--r-ctl);
+}
+.dp-date { color: var(--muted); font-size: .8rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.dp-actions { margin-top: 2px; }
+.custom-ctl { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+.stepper label { color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.days-input {
+  width: 3.2em; padding: 4px 6px; text-align: center; font: inherit; font-weight: 800; font-size: 1.1rem;
+  color: var(--text); background: var(--inset); border: 0; border-radius: var(--r-ctl); -moz-appearance: textfield;
+}
+.days-input::-webkit-inner-spin-button, .days-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.presets { justify-content: center; margin: 0; }
+.presets .chip { min-width: 48px; cursor: pointer; border: 0; font: inherit; }
+.add-day { margin-bottom: 14px; }
+.rank-chip .chip-badge { flex: none; display: block; }
+
+/* ---------- confirm popup ---------- */
+.dialog-wrap .backdrop { z-index: 50; }
+.dialog {
+  position: fixed; z-index: 51; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(92vw, 400px); margin: 0; box-shadow: 0 20px 60px #000a;
+}
+.dialog .card-body p { margin: 0 0 8px; }
+.dialog .card-body p:last-child { margin-bottom: 0; }
