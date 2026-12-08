@@ -1,7 +1,7 @@
 // Network first, so a change shows up on the next load. The cache is the fallback when the
 // network fails or takes longer than 2 seconds (e.g. at the gym).
 // Bump VERSION after changing any file; Settings shows it.
-const VERSION = 'v10';
+const VERSION = 'v11';
 const TIMEOUT_MS = 2000;
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'chart.js', 'ranks.js', 'badges.js', 'rankup.js', 'strength-standards.json',
   'manifest.webmanifest', 'fonts/PlusJakartaSans-Variable.ttf', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
