@@ -811,16 +811,17 @@ async function importBackup(file) {
   if (!file) return;
   try {
     const text = await file.text();
-    JSON.parse(text); // fail early on non-JSON
+    const incoming = S.checkBackup(text); // fail before asking if it isn't a valid backup
+    const n = incoming.workouts.length;
     const ok = await confirmDialog({ title: 'Replace all your data with this backup?',
-      lines: ['Everything in the app now is replaced by the backup. Export a backup first if you might want it back.'],
+      lines: [`The backup has ${n} workout${n === 1 ? '' : 's'}. Everything in the app now is replaced by it. Export a backup first if you might want it back.`],
       ok: 'Replace', cancel: 'Cancel', danger: true });
     if (!ok) return;
     S.importJSON(text);
     render();
     notice('Backup imported', [`${S.state.workouts.length} workout${S.state.workouts.length === 1 ? '' : 's'} loaded.`]);
   } catch (err) {
-    notice('Import failed', [err.message]);
+    notice('Import failed', [err instanceof SyntaxError ? "This file isn't a workout backup. Choose a .json file exported from this app." : err.message]);
   }
 }
 

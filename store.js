@@ -300,6 +300,9 @@ export function setBodyweight(value) {
 
 export const exportJSON = () => JSON.stringify(state, null, 2);
 
+// Checks a backup without changing anything; throws if it isn't valid.
+export const checkBackup = text => normalize(JSON.parse(text));
+
 export function importJSON(text) {
   state = normalize(JSON.parse(text)); // throws if invalid
   save();
