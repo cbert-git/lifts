@@ -1,6 +1,6 @@
 // All app data and the rules that change it. Saved to localStorage after every change.
 
-import { matchLift } from './ranks.js';
+import { matchLift, matchLiftExact, liftById } from './ranks.js';
 
 const KEY = 'wt-data';
 export const PRESET_MUSCLES = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'calves', 'abs'];
@@ -9,7 +9,7 @@ const newSplit = name => ({ id: uid(), name, days: [], nextDayId: null });
 
 function blank() {
   const split = newSplit('My split');
-  return { version: 2, unit: 'kg', bodyweight: null, customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
+  return { version: 2, matchVersion: 2, bodyweight: null, customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
 }
 
 // Loaded at the bottom of this file, once every helper is defined.
@@ -21,6 +21,7 @@ function load() {
   try {
     const data = JSON.parse(raw);
     if (data.version !== 2) localStorage.setItem(`${KEY}-v${data.version}-backup`, raw); // keep pre-upgrade copy
+    else if ('unit' in data) localStorage.setItem(`${KEY}-before-lb-only-backup`, raw);
     const s = normalize(data);
     localStorage.setItem(KEY, JSON.stringify(s));
     return s;
@@ -88,7 +89,8 @@ export function confirmWorkout(date, dayId) {
   if (!day || workoutOn(date) || date > today()) return null;
   const isLatest = date > latestDate();
   // Snapshot the day so later split edits never change this workout.
-  const w = { id: uid(), date, splitId: split.id, dayId, dayName: day.name, muscles: [...day.muscles], exercises: [] };
+  // Bodyweight is saved with the workout so later changes don't alter its totals.
+  const w = { id: uid(), date, splitId: split.id, dayId, dayName: day.name, muscles: [...day.muscles], bodyweight: state.bodyweight, exercises: [] };
   state.workouts.push(w);
   if (isLatest) split.nextDayId = split.days[(split.days.indexOf(day) + 1) % split.days.length].id;
   save();
@@ -214,14 +216,24 @@ export function deleteExercise(wid, eid) {
   if (w) { w.exercises = w.exercises.filter(e => e.id !== eid); save(); }
 }
 
+// Last line of defence: the screens validate first and show the error.
+const validReps = r => Number.isInteger(r) && r >= 1;
+const validWeight = w => Number.isFinite(w) && w >= 0;
+
 export function addSet(wid, eid, reps, weight) {
-  findEx(wid, eid)?.sets.push({ reps, weight });
+  const ex = findEx(wid, eid);
+  if (!ex || !validReps(reps) || !validWeight(weight)) return false;
+  ex.sets.push({ reps, weight });
   save();
+  return true;
 }
 
 export function updateSet(wid, eid, i, field, value) {
   const set = findEx(wid, eid)?.sets[i];
-  if (set) { set[field] = value; save(); }
+  if (!set || !(field === 'reps' ? validReps(value) : field === 'weight' && validWeight(value))) return false;
+  set[field] = value;
+  save();
+  return true;
 }
 
 export function deleteSet(wid, eid, i) {
@@ -249,29 +261,40 @@ export function exerciseNames() {
 
 // ---------- progress ----------
 
-const volume = sets => sets.reduce((sum, s) => sum + s.weight * s.reps, 0);
-export const workoutVolume = w => volume(w.exercises.flatMap(e => e.sets));
+// The lift a logged exercise is linked to, via its saved exercise (muscle + name).
+export const liftFor = e => liftById(state.exercises.find(x => x.muscle === e.muscle && same(x.name, e.name))?.liftId);
+
+// Weight moved by one set: pull ups/dips add the workout's bodyweight; dumbbell lifts count both dumbbells.
+export function setVolume(set, lift, bodyweight) {
+  if (lift?.load === 'added_to_bodyweight') return ((bodyweight || 0) + set.weight) * set.reps;
+  if (lift?.load === 'per_dumbbell') return set.weight * 2 * set.reps;
+  return set.weight * set.reps;
+}
+
+const exerciseVolume = (e, w) => {
+  const lift = liftFor(e);
+  return e.sets.reduce((sum, s) => sum + setVolume(s, lift, w.bodyweight), 0);
+};
+export const workoutVolume = w => w.exercises.reduce((sum, e) => sum + exerciseVolume(e, w), 0);
 export const totalLifted = () => state.workouts.reduce((sum, w) => sum + workoutVolume(w), 0);
 
-// One point per workout: heaviest weight ('max') or weight x reps added up ('volume').
+// One point per workout: heaviest weight ('max') or weight moved ('volume').
 export function series(name, metric) {
   return byDate().flatMap(w => {
-    const sets = w.exercises.filter(e => same(e.name, name)).flatMap(e => e.sets);
+    const exs = w.exercises.filter(e => same(e.name, name));
+    const sets = exs.flatMap(e => e.sets);
     if (!sets.length) return [];
-    const value = metric === 'max' ? Math.max(...sets.map(s => s.weight)) : volume(sets);
+    const value = metric === 'max' ? Math.max(...sets.map(s => s.weight)) : exs.reduce((sum, e) => sum + exerciseVolume(e, w), 0);
     return [{ date: w.date, value }];
   });
 }
 
 // ---------- settings, backup ----------
 
+// Workouts logged before any bodyweight was set take the first one entered; others keep theirs.
 export function setBodyweight(value) {
   state.bodyweight = value > 0 ? value : null;
-  save();
-}
-
-export function setUnit(unit) {
-  state.unit = unit;
+  if (state.bodyweight) state.workouts.forEach(w => { if (w.bodyweight == null) w.bodyweight = state.bodyweight; });
   save();
 }
 
@@ -304,7 +327,7 @@ function migrateV1(d) {
   if (!validDays(d.split) || !validWorkouts(d.workouts)) throw new Error('Not a valid workout backup');
   const split = { id: uid(), name: 'My split', days: d.split, nextDayId: d.nextDayId ?? null };
   const workouts = d.workouts.map(w => ({ ...w, splitId: split.id }));
-  return { version: 2, unit: d.unit, customMuscles: d.customMuscles, splits: [split], activeSplitId: split.id,
+  return { version: 2, customMuscles: d.customMuscles, splits: [split], activeSplitId: split.id,
     exercises: libraryFrom(workouts), workouts };
 }
 
@@ -315,12 +338,23 @@ function normalize(d) {
     && validWorkouts(d.workouts)
     && Array.isArray(d.exercises) && d.exercises.every(x => x && x.id && typeof x.name === 'string' && x.muscle);
   if (!ok) throw new Error('Not a valid workout backup');
+  const { unit, ...rest } = d; // the app is lb only now; logged numbers are kept as they are
+  const bodyweight = d.bodyweight > 0 ? d.bodyweight : null;
+  const standardsLoaded = matchLift('') !== undefined;
+  // One-time relink with the looser name matcher. A null that the old exact matcher would
+  // have linked means the user picked "Not ranked", so it's left alone.
+  const relink = standardsLoaded && d.matchVersion !== 2;
   return {
-    ...d,
-    unit: d.unit === 'lb' ? 'lb' : 'kg',
-    bodyweight: d.bodyweight > 0 ? d.bodyweight : null,
-    // Auto-link saved exercises that were never linked; null ("not ranked") is kept.
-    exercises: d.exercises.map(x => (x.liftId === undefined ? { ...x, liftId: matchLift(x.name) } : x)),
+    ...rest,
+    matchVersion: standardsLoaded ? 2 : d.matchVersion,
+    bodyweight,
+    exercises: d.exercises.map(x => {
+      if (x.liftId === undefined) return { ...x, liftId: matchLift(x.name) };
+      if (relink && x.liftId === null && matchLiftExact(x.name) === null && matchLift(x.name)) return { ...x, liftId: matchLift(x.name) };
+      return x;
+    }),
+    // Workouts saved before bodyweight was stored per workout use the current bodyweight.
+    workouts: d.workouts.map(w => (w.bodyweight === undefined ? { ...w, bodyweight } : w)),
     customMuscles: Array.isArray(d.customMuscles) ? d.customMuscles : [],
     activeSplitId: d.splits.some(s => s.id === d.activeSplitId) ? d.activeSplitId : d.splits[0].id,
   };

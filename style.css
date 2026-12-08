@@ -123,3 +123,7 @@ nav a.active { color: var(--accent); }
 .badge { flex: none; display: block; }
 .badge-empty { flex: none; border-radius: 50%; border: 2px dashed var(--line); }
 a { color: var(--accent); }
+
+/* set validation */
+.err { color: var(--danger); font-size: .85rem; margin-top: 8px; }
+input.bad { border-color: var(--danger); outline: 1px solid var(--danger); }

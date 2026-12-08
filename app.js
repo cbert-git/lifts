@@ -93,7 +93,7 @@ function calendarView() {
 function workoutView(id) {
   const w = S.getWorkout(id);
   if (!w) return `<h1>Not found</h1><a class="btn" href="#/">Back to calendar</a>`;
-  const unit = S.state.unit;
+  const unit = 'lb';
   // Groups come from the workout's own snapshot, never from the current split.
   const groups = [...new Set([...w.muscles, ...w.exercises.map(e => e.muscle)])];
   if (!groups.length) groups.push('general');
@@ -118,10 +118,11 @@ function exerciseCard(w, e, unit) {
   const last = S.lastTime(e.name, w.date);
   const prev = e.sets[e.sets.length - 1] || last?.sets[0];
   const n = e.sets.length;
+  const ph = needsWeight(S.liftFor(e)) ? 'lb' : 'BW'; // blank = bodyweight only where that makes sense
   const rows = e.sets.map((s, i) => `
     <div class="set"><span class="n">${i + 1}</span>
       <input type="number" inputmode="numeric" min="1" value="${s.reps}" data-action="edit-set" data-ex="${e.id}" data-i="${i}" data-f="reps" aria-label="Reps"> reps ×
-      <input type="number" inputmode="decimal" min="0" step="any" value="${s.weight || ''}" placeholder="BW" data-action="edit-set" data-ex="${e.id}" data-i="${i}" data-f="weight" aria-label="Weight"> ${unit}
+      <input type="number" inputmode="decimal" min="0" step="any" value="${s.weight || ''}" placeholder="${ph}" data-action="edit-set" data-ex="${e.id}" data-i="${i}" data-f="weight" aria-label="Weight"> ${unit}
       <button class="icon" data-action="del-set" data-ex="${e.id}" data-i="${i}" aria-label="Delete set">✕</button>
     </div>`).join('');
 
@@ -132,10 +133,54 @@ function exerciseCard(w, e, unit) {
     ${rows}
     <div class="set add"><span class="n">+</span>
       <input id="r-${e.id}" type="number" inputmode="numeric" min="1" placeholder="reps" value="${prev?.reps ?? ''}" aria-label="Reps"> reps ×
-      <input id="w-${e.id}" type="number" inputmode="decimal" min="0" step="any" placeholder="BW" value="${prev?.weight || ''}" aria-label="Weight"> ${unit}
+      <input id="w-${e.id}" type="number" inputmode="decimal" min="0" step="any" placeholder="${ph}" value="${prev?.weight || ''}" aria-label="Weight"> ${unit}
       <button class="btn small primary" data-action="add-set" data-ex="${e.id}">Add set</button>
     </div>
+    <div class="err" id="err-${e.id}" role="alert" hidden></div>
   </div>`;
+}
+
+// ---------- set validation ----------
+
+// Barbell, dumbbell and machine lifts need a real weight; blank/0 would mean bodyweight.
+const needsWeight = lift => !!lift && lift.load !== 'added_to_bodyweight';
+const REPS_ERROR = 'Reps must be a whole number of 1 or more.';
+
+function readReps(el) {
+  const v = el.value.trim();
+  if (el.validity.badInput || v === '') return { error: REPS_ERROR };
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 ? { value: n } : { error: REPS_ERROR };
+}
+
+// Blank weight means bodyweight (stored as 0). A value the browser can't read is an
+// error, never bodyweight.
+function readWeight(el, lift) {
+  if (el.validity.badInput) return { error: "Weight isn't a valid number." };
+  const v = el.value.trim();
+  if (v === '') {
+    return needsWeight(lift)
+      ? { error: `Enter the weight. Blank means bodyweight, which doesn't apply to ${lift.name}.` }
+      : { value: 0 };
+  }
+  const n = Number(v);
+  if (!Number.isFinite(n)) return { error: "Weight isn't a valid number." };
+  if (n < 0) return { error: "Weight can't be negative." };
+  if (n === 0 && needsWeight(lift)) return { error: `Enter a weight above 0. 0 means bodyweight, which doesn't apply to ${lift.name}.` };
+  return { value: n };
+}
+
+function showSetError(eid, message, el) {
+  const box = $(`#err-${eid}`);
+  box.textContent = message;
+  box.hidden = false;
+  el.classList.add('bad');
+}
+
+function clearSetError(eid, el) {
+  el.classList.remove('bad');
+  const card = $(`#err-${eid}`);
+  if (card && !card.parentElement.querySelector('.bad')) card.hidden = true;
 }
 
 function addExerciseForm(w, mu) {
@@ -160,8 +205,8 @@ function addExerciseForm(w, mu) {
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const savedEntry = (muscle, name) => S.state.exercises.find(x => x.muscle === muscle && sameName(x.name, name));
 const rankOf = saved => (saved?.liftId
-  ? R.rankFor(saved.liftId, S.setsFor(saved.muscle, saved.name), S.state.unit, S.state.bodyweight) : null);
-const inUnit = lb => Math.round(R.fromLb(lb, S.state.unit) * 10) / 10;
+  ? R.rankFor(saved.liftId, S.setsFor(saved.muscle, saved.name), S.state.bodyweight) : null);
+const oneDp = lb => Math.round(lb * 10) / 10;
 const NO_BW = `<p class="muted">Set your bodyweight in <a href="#/settings">Settings</a> to see ranks.</p>`;
 
 // Small badge next to an exercise name in the workout view.
@@ -171,18 +216,16 @@ function miniRank(e) {
 }
 
 function rankText(r) {
-  const u = S.state.unit;
   if (r.best === null) return '<span class="muted">No qualifying sets yet</span>';
-  const best = r.lift.load === 'added_to_bodyweight' ? `+${fmt(inUnit(r.best))} ${u} added` : `${fmt(inUnit(r.best))} ${u}`;
-  const next = r.next ? `${fmt(Math.ceil(R.fromLb(r.next.lb, u)))} ${u} to ${r.next.name}` : 'Top rank';
+  const best = r.lift.load === 'added_to_bodyweight' ? `+${fmt(oneDp(r.best))} lb added` : `${fmt(oneDp(r.best))} lb`;
+  const next = r.next ? `${fmt(Math.ceil(r.next.lb))} lb to ${r.next.name}` : 'Top rank';
   return `Est. 1RM ${best} · ${next}`;
 }
 
 function recordText(r) {
   if (!r.rec) return '';
-  const u = S.state.unit, rec = u === 'kg' ? r.rec.kg : inUnit(r.rec.lb);
   const pct = r.best !== null ? ` · you're at ${Math.round((r.best / r.rec.lb) * 100)}%` : '';
-  return `<div class="muted">IPF ${r.rec.cls} class record: ${fmt(rec)} ${u}${pct}</div>`;
+  return `<div class="muted">IPF ${r.rec.cls} class record: ${fmt(oneDp(r.rec.lb))} lb${pct}</div>`;
 }
 
 function rankRow(r, title, size) {
@@ -200,7 +243,7 @@ function ranksCard() {
 }
 
 function progressView() {
-  const unit = S.state.unit, names = S.exerciseNames();
+  const unit = 'lb', names = S.exerciseNames();
   if (!names.includes(ui.exercise)) ui.exercise = names[0];
   const seg = (m, label) => `<button class="${ui.metric === m ? 'on' : ''}" data-action="metric" data-m="${m}">${label}</button>`;
 
@@ -282,16 +325,12 @@ function splitView() {
 }
 
 function settingsView() {
-  const u = S.state.unit;
   return `<h1>Settings</h1>
-    <div class="card"><h3>Weight unit</h3>
-      <div class="seg"><button class="${u === 'kg' ? 'on' : ''}" data-action="unit" data-u="kg">kg</button>
-      <button class="${u === 'lb' ? 'on' : ''}" data-action="unit" data-u="lb">lb</button></div>
-      <p class="muted">Changes the label only. Numbers you logged stay as entered.</p></div>
+    <p class="muted">All weights are in lb.</p>
     <div class="card"><h3>Bodyweight</h3>
       <div class="set"><input type="number" inputmode="decimal" min="0" step="any" value="${S.state.bodyweight ?? ''}"
-        placeholder="—" data-action="bodyweight" aria-label="Bodyweight"> ${u}</div>
-      <p class="muted">Used for strength ranks and for pull-ups and dips.</p></div>
+        placeholder="—" data-action="bodyweight" aria-label="Bodyweight"> lb</div>
+      <p class="muted">Used for strength ranks, and for pull-ups and dips. Each workout keeps the bodyweight it was logged with.</p></div>
     <div class="card"><h3>Backup</h3>
       <p class="muted">Your data lives only on this device. Export a backup regularly.</p>
       <div class="row"><button class="btn primary" data-action="export">Export backup</button>
@@ -341,9 +380,14 @@ document.addEventListener('click', e => {
       S.deleteExercise(wid, d.ex);
       break;
     case 'add-set': {
-      const reps = parseInt($(`#r-${d.ex}`).value, 10);
-      if (!(reps > 0)) return $(`#r-${d.ex}`).focus();
-      S.addSet(wid, d.ex, reps, Math.max(0, parseFloat($(`#w-${d.ex}`).value) || 0));
+      const ex = S.getWorkout(wid).exercises.find(x => x.id === d.ex);
+      const repsEl = $(`#r-${d.ex}`), weightEl = $(`#w-${d.ex}`);
+      const reps = readReps(repsEl);
+      if (reps.error) { showSetError(d.ex, reps.error, repsEl); repsEl.focus(); return; }
+      clearSetError(d.ex, repsEl);
+      const weight = readWeight(weightEl, S.liftFor(ex));
+      if (weight.error) { showSetError(d.ex, weight.error, weightEl); weightEl.focus(); return; }
+      if (!S.addSet(wid, d.ex, reps.value, weight.value)) { showSetError(d.ex, "This set couldn't be saved.", repsEl); return; }
       break;
     }
     case 'del-set': S.deleteSet(wid, d.ex, Number(d.i)); break;
@@ -384,7 +428,6 @@ document.addEventListener('click', e => {
       S.removeCustomMuscle(d.m);
       break;
 
-    case 'unit': S.setUnit(d.u); break;
     case 'export': exportBackup(); return;
     default: return;
   }
@@ -396,14 +439,12 @@ document.addEventListener('change', e => {
   const el = e.target, d = el.dataset;
   switch (d.action) {
     case 'edit-set': {
-      const wid = workoutId(), set = S.getWorkout(wid).exercises.find(x => x.id === d.ex).sets[d.i];
-      if (d.f === 'reps') {
-        const reps = parseInt(el.value, 10);
-        if (reps > 0) S.updateSet(wid, d.ex, Number(d.i), 'reps', reps);
-        else el.value = set.reps;
-      } else {
-        S.updateSet(wid, d.ex, Number(d.i), 'weight', Math.max(0, parseFloat(el.value) || 0));
-      }
+      // A rejected edit saves nothing; the typed text stays so it can be fixed.
+      const wid = workoutId(), ex = S.getWorkout(wid).exercises.find(x => x.id === d.ex);
+      const read = d.f === 'reps' ? readReps(el) : readWeight(el, S.liftFor(ex));
+      if (read.error) { showSetError(d.ex, read.error, el); break; }
+      if (!S.updateSet(wid, d.ex, Number(d.i), d.f, read.value)) { showSetError(d.ex, "This change couldn't be saved.", el); break; }
+      clearSetError(d.ex, el);
       $('#w-total').textContent = fmt(S.workoutVolume(S.getWorkout(wid)));
       break;
     }

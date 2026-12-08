@@ -1,5 +1,5 @@
 // Strength ranks from strength-standards.json. Pure maths, no UI.
-// All comparisons happen in lb (the file's unit); callers convert for display.
+// The app is lb only, like the file; only the IPF records (kg) are converted.
 
 let STD = null;
 try {
@@ -14,13 +14,22 @@ export const RECORD_LIFTS = ['squat', 'bench_press', 'deadlift'];
 const UNLIMITED_REPS = ['pull_ups', 'dips'];
 const LB_PER_KG = 2.20462;
 
-export const toLb = (v, unit) => (unit === 'kg' ? v * LB_PER_KG : v);
-export const fromLb = (v, unit) => (unit === 'kg' ? v / LB_PER_KG : v);
 export const liftById = id => LIFTS.find(l => l.id === id);
 
-// Lift id whose name matches exactly (ignoring case), null if none,
+// Name key for matching: lowercase, no "(…)" notes, letters/digits only, no trailing "s".
+// "Shoulder Press" ≡ "Shoulder Press (barbell)", "Pull-ups" ≡ "pull up" ≡ "pullups".
+export const nameKey = s => s.toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9]/g, '').replace(/s$/, '');
+
+// Lift id whose name matches, null if none,
 // or undefined when the standards file couldn't load (so links aren't decided yet).
 export function matchLift(name) {
+  if (!STD) return undefined;
+  const key = nameKey(name);
+  return (key && LIFTS.find(l => nameKey(l.name) === key)?.id) || null;
+}
+
+// The original exact matcher, kept only to tell auto "no match" apart from a manual "Not ranked".
+export function matchLiftExact(name) {
   if (!STD) return undefined;
   return LIFTS.find(l => l.name.toLowerCase() === name.trim().toLowerCase())?.id || null;
 }
@@ -64,15 +73,15 @@ export function record(liftId, bwLb) {
   return { cls: `${key} kg`, kg: STD.records.classes[key][liftId], lb: STD.records.classes[key][liftId] * LB_PER_KG };
 }
 
-// Rank for a linked exercise from its logged sets (weights in the app's unit).
-// Returns null without a linked lift or bodyweight. best/next amounts are in lb.
-export function rankFor(liftId, sets, unit, bodyweight) {
+// Rank for a linked exercise from its logged sets (lb).
+// Returns null without a linked lift or bodyweight.
+export function rankFor(liftId, sets, bodyweight) {
   const lift = liftById(liftId);
   if (!lift || !(bodyweight > 0)) return null;
-  const bwLb = toLb(bodyweight, unit);
+  const bwLb = bodyweight;
   let best = null;
   for (const s of sets) {
-    const e = e1rm(s.reps, toLb(s.weight, unit), lift, bwLb);
+    const e = e1rm(s.reps, s.weight, lift, bwLb);
     if (e !== null && (best === null || e > best)) best = e;
   }
   const rec = record(lift.id, bwLb);
