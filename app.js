@@ -571,7 +571,8 @@ function settingsView() {
     <p class="muted">All weights are in lb.</p>
     <div class="card"><h3>Bodyweight</h3>
       <div class="set"><input type="number" inputmode="decimal" min="0" step="any" value="${S.state.bodyweight ?? ''}"
-        placeholder="—" data-action="bodyweight" aria-label="Bodyweight"> lb</div>
+        placeholder="—" data-action="bodyweight" aria-label="Bodyweight" aria-describedby="bw-err"> lb</div>
+      <div class="err" id="bw-err" role="alert" hidden></div>
       <p class="muted">Used for strength ranks, and for pull-ups and dips. Each workout keeps the bodyweight it was logged with.</p></div>
     <div class="card split"><div class="card-head"><span class="title">Rank-up animation</span></div>
       <div class="card-body"><p class="muted">Plays when a saved or edited set moves a lift up a rank. Preview it here; nothing is saved.</p>
@@ -777,7 +778,21 @@ document.addEventListener('change', e => {
     }
     case 'pick-ex': ui.exercise = el.value; render(); break;
     case 'link-lift': S.linkSaved(d.id, el.value); break;
-    case 'bodyweight': S.setBodyweight(parseFloat(el.value)); break;
+    case 'bodyweight': {
+      // Blank clears it on purpose. Anything else must be a number above 0; otherwise
+      // the saved bodyweight is kept and the box shows it again.
+      const v = el.value.trim(), n = Number(v), err = $('#bw-err');
+      const bad = el.validity.badInput || (v !== '' && !(Number.isFinite(n) && n > 0));
+      err.hidden = !bad;
+      el.classList.toggle('bad', bad);
+      if (bad) {
+        err.textContent = 'Bodyweight must be a number above 0. Your saved bodyweight was kept.';
+        el.value = S.state.bodyweight ?? '';
+        break;
+      }
+      S.setBodyweight(v === '' ? null : n);
+      break;
+    }
     case 'import': importBackup(el.files[0]); el.value = ''; break;
   }
 });
