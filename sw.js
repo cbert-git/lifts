@@ -1,5 +1,5 @@
 // Caches the app files so it works offline. Bump VERSION after changing any file.
-const VERSION = 'v1';
+const VERSION = 'v3';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'chart.js',
   'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 

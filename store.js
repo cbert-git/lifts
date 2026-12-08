@@ -3,14 +3,27 @@
 const KEY = 'wt-data';
 export const PRESET_MUSCLES = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'calves', 'abs'];
 
-const blank = () => ({ version: 1, unit: 'kg', customMuscles: [], split: [], nextDayId: null, workouts: [] });
+const newSplit = name => ({ id: uid(), name, days: [], nextDayId: null });
 
-export let state = load();
+function blank() {
+  const split = newSplit('My split');
+  return { version: 2, unit: 'kg', customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
+}
+
+// Loaded at the bottom of this file, once every helper is defined.
+export let state;
 
 function load() {
+  const raw = localStorage.getItem(KEY);
+  if (!raw) return blank();
   try {
-    return normalize(JSON.parse(localStorage.getItem(KEY)));
+    const data = JSON.parse(raw);
+    if (data.version !== 2) localStorage.setItem(`${KEY}-v${data.version}-backup`, raw); // keep pre-upgrade copy
+    const s = normalize(data);
+    localStorage.setItem(KEY, JSON.stringify(s));
+    return s;
   } catch {
+    localStorage.setItem(`${KEY}-unreadable`, raw); // never overwrite data we couldn't read
     return blank();
   }
 }
@@ -21,35 +34,61 @@ export function save() {
 
 // ---------- helpers ----------
 
-export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+export function uid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
 const pad = n => String(n).padStart(2, '0');
 export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const today = () => ymd(new Date());
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export const allMuscles = () => [...PRESET_MUSCLES, ...state.customMuscles];
 export const getWorkout = id => state.workouts.find(w => w.id === id);
 export const workoutOn = date => state.workouts.find(w => w.date === date);
-const byDate = () => [...state.workouts].sort((a, b) => a.date.localeCompare(b.date));
+const byDate = (list = state.workouts) => [...list].sort((a, b) => a.date.localeCompare(b.date));
 const latestDate = () => state.workouts.reduce((max, w) => (w.date > max ? w.date : max), '');
 const findEx = (wid, eid) => getWorkout(wid)?.exercises.find(e => e.id === eid);
 
-// ---------- split / up next ----------
+// ---------- splits ----------
 
-export function upNext() {
-  return state.split.find(d => d.id === state.nextDayId) || state.split[0] || null;
+export const activeSplit = () => state.splits.find(s => s.id === state.activeSplitId) || state.splits[0];
+
+export function addSplit(name) {
+  const split = newSplit(name || `Split ${state.splits.length + 1}`);
+  state.splits.push(split);
+  state.activeSplitId = split.id;
+  save();
+}
+
+export function switchSplit(id) {
+  if (state.splits.some(s => s.id === id)) { state.activeSplitId = id; save(); }
+}
+
+export function renameSplit(id, name) {
+  const split = state.splits.find(s => s.id === id);
+  if (split && name) { split.name = name; save(); }
+}
+
+// Removes only the split's days. Logged workouts and saved exercises are kept.
+export function deleteSplit(id) {
+  if (state.splits.length < 2) return;
+  state.splits = state.splits.filter(s => s.id !== id);
+  if (!state.splits.some(s => s.id === state.activeSplitId)) state.activeSplitId = state.splits[0].id;
+  save();
+}
+
+// ---------- days of the active split / up next ----------
+
+export function upNext(split = activeSplit()) {
+  return split.days.find(d => d.id === split.nextDayId) || split.days[0] || null;
 }
 
 export function confirmWorkout(date, dayId) {
-  const day = state.split.find(d => d.id === dayId);
+  const split = activeSplit(), day = split.days.find(d => d.id === dayId);
   if (!day || workoutOn(date) || date > today()) return null;
   const isLatest = date > latestDate();
   // Snapshot the day so later split edits never change this workout.
-  const w = { id: uid(), date, dayId, dayName: day.name, muscles: [...day.muscles], exercises: [] };
+  const w = { id: uid(), date, splitId: split.id, dayId, dayName: day.name, muscles: [...day.muscles], exercises: [] };
   state.workouts.push(w);
-  if (isLatest) {
-    const i = state.split.indexOf(day);
-    state.nextDayId = state.split[(i + 1) % state.split.length].id;
-  }
+  if (isLatest) split.nextDayId = split.days[(split.days.indexOf(day) + 1) % split.days.length].id;
   save();
   return w;
 }
@@ -59,42 +98,45 @@ export function deleteWorkout(id) {
   if (!w) return;
   const wasLatest = w.date === latestDate();
   state.workouts = state.workouts.filter(x => x !== w);
-  if (wasLatest && state.split.some(d => d.id === w.dayId)) state.nextDayId = w.dayId;
+  const split = state.splits.find(s => s.id === w.splitId);
+  if (wasLatest && split?.days.some(d => d.id === w.dayId)) split.nextDayId = w.dayId;
   save();
 }
 
+const findDay = id => activeSplit().days.find(d => d.id === id);
+
 export function addDay() {
-  const day = { id: uid(), name: `Day ${state.split.length + 1}`, muscles: [] };
-  state.split.push(day);
-  if (!state.split.some(d => d.id === state.nextDayId)) state.nextDayId = state.split[0].id;
+  const split = activeSplit();
+  split.days.push({ id: uid(), name: `Day ${split.days.length + 1}`, muscles: [] });
+  if (!split.days.some(d => d.id === split.nextDayId)) split.nextDayId = split.days[0].id;
   save();
 }
 
 export function renameDay(id, name) {
-  const day = state.split.find(d => d.id === id);
+  const day = findDay(id);
   if (day && name) { day.name = name; save(); }
 }
 
 export function toggleDayMuscle(id, muscle) {
-  const day = state.split.find(d => d.id === id);
+  const day = findDay(id);
   if (!day) return;
   day.muscles = day.muscles.includes(muscle) ? day.muscles.filter(m => m !== muscle) : [...day.muscles, muscle];
   save();
 }
 
 export function moveDay(id, dir) {
-  const i = state.split.findIndex(d => d.id === id), j = i + dir;
-  if (i < 0 || j < 0 || j >= state.split.length) return;
-  [state.split[i], state.split[j]] = [state.split[j], state.split[i]];
+  const days = activeSplit().days, i = days.findIndex(d => d.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= days.length) return;
+  [days[i], days[j]] = [days[j], days[i]];
   save();
 }
 
 export function deleteDay(id) {
-  const i = state.split.findIndex(d => d.id === id);
+  const split = activeSplit(), i = split.days.findIndex(d => d.id === id);
   if (i < 0) return;
-  const wasNext = upNext()?.id === id;
-  state.split.splice(i, 1);
-  if (wasNext) state.nextDayId = state.split.length ? state.split[i % state.split.length].id : null;
+  const wasNext = upNext(split)?.id === id;
+  split.days.splice(i, 1);
+  if (wasNext) split.nextDayId = split.days.length ? split.days[i % split.days.length].id : null;
   save();
 }
 
@@ -107,14 +149,51 @@ export function addCustomMuscle(name) {
 
 export function removeCustomMuscle(name) {
   state.customMuscles = state.customMuscles.filter(m => m !== name);
-  state.split.forEach(d => { d.muscles = d.muscles.filter(m => m !== name); });
+  state.splits.forEach(s => s.days.forEach(d => { d.muscles = d.muscles.filter(m => m !== name); }));
   save();
 }
 
-// ---------- exercises & sets ----------
+// ---------- saved exercises (shared by all splits) ----------
+
+export const savedFor = muscle =>
+  state.exercises.filter(x => x.muscle === muscle).sort((a, b) => a.name.localeCompare(b.name));
+
+function remember(muscle, name) {
+  if (!state.exercises.some(x => x.muscle === muscle && same(x.name, name))) {
+    state.exercises.push({ id: uid(), name: name.trim(), muscle });
+  }
+}
+
+// Renames the saved exercise and the same exercise in every logged workout.
+export function renameSaved(id, newName) {
+  const ex = state.exercises.find(x => x.id === id);
+  newName = newName.trim();
+  if (!ex || !newName) return;
+  state.workouts.forEach(w => w.exercises.forEach(e => {
+    if (e.muscle === ex.muscle && same(e.name, ex.name)) e.name = newName;
+  }));
+  // Merge into an existing saved exercise with the new name, if any.
+  if (state.exercises.some(x => x !== ex && x.muscle === ex.muscle && same(x.name, newName))) {
+    state.exercises = state.exercises.filter(x => x !== ex);
+  } else {
+    ex.name = newName;
+  }
+  save();
+}
+
+// Removes it from the saved list only. Logged workouts are kept.
+export function deleteSaved(id) {
+  state.exercises = state.exercises.filter(x => x.id !== id);
+  save();
+}
+
+// ---------- exercises & sets in a workout ----------
 
 export function addExercise(wid, muscle, name) {
-  getWorkout(wid)?.exercises.push({ id: uid(), name: name.trim(), muscle, sets: [] });
+  const w = getWorkout(wid);
+  if (!w || !name.trim()) return;
+  w.exercises.push({ id: uid(), name: name.trim(), muscle, sets: [] });
+  remember(muscle, name);
   save();
 }
 
@@ -140,17 +219,16 @@ export function deleteSet(wid, eid, i) {
 
 // Most recent workout before `beforeDate` that has sets for this exercise name.
 export function lastTime(name, beforeDate) {
-  const key = name.trim().toLowerCase();
-  if (!key) return null;
+  if (!name.trim()) return null;
   for (const w of byDate().reverse()) {
     if (w.date >= beforeDate) continue;
-    const sets = w.exercises.filter(e => e.name.toLowerCase() === key).flatMap(e => e.sets);
+    const sets = w.exercises.filter(e => same(e.name, name)).flatMap(e => e.sets);
     if (sets.length) return { date: w.date, sets };
   }
   return null;
 }
 
-// Unique exercise names (case-insensitive), using the most recent spelling.
+// Unique logged exercise names (case-insensitive), using the most recent spelling.
 export function exerciseNames() {
   const map = new Map();
   byDate().forEach(w => w.exercises.forEach(e => map.set(e.name.toLowerCase(), e.name)));
@@ -165,9 +243,8 @@ export const totalLifted = () => state.workouts.reduce((sum, w) => sum + workout
 
 // One point per workout: heaviest weight ('max') or weight x reps added up ('volume').
 export function series(name, metric) {
-  const key = name.toLowerCase();
   return byDate().flatMap(w => {
-    const sets = w.exercises.filter(e => e.name.toLowerCase() === key).flatMap(e => e.sets);
+    const sets = w.exercises.filter(e => same(e.name, name)).flatMap(e => e.sets);
     if (!sets.length) return [];
     const value = metric === 'max' ? Math.max(...sets.map(s => s.weight)) : volume(sets);
     return [{ date: w.date, value }];
@@ -188,15 +265,45 @@ export function importJSON(text) {
   save();
 }
 
+// ---------- validation & migration ----------
+
+const validDays = days => Array.isArray(days) && days.every(x => x && x.id && typeof x.name === 'string' && Array.isArray(x.muscles));
+const validWorkouts = ws => Array.isArray(ws) && ws.every(w => w && w.id && /^\d{4}-\d{2}-\d{2}$/.test(w.date)
+  && Array.isArray(w.muscles) && Array.isArray(w.exercises)
+  && w.exercises.every(e => e && typeof e.name === 'string' && Array.isArray(e.sets)));
+
+// Builds the saved-exercise list from history: one per name + muscle group.
+function libraryFrom(workouts) {
+  const map = new Map();
+  byDate(workouts).forEach(w => w.exercises.forEach(e => {
+    const key = `${e.muscle}|${e.name.trim().toLowerCase()}`;
+    map.set(key, { id: map.get(key)?.id || uid(), name: e.name.trim(), muscle: e.muscle });
+  }));
+  return [...map.values()];
+}
+
+// v1 had a single split. It becomes "My split"; nothing is dropped.
+function migrateV1(d) {
+  if (!validDays(d.split) || !validWorkouts(d.workouts)) throw new Error('Not a valid workout backup');
+  const split = { id: uid(), name: 'My split', days: d.split, nextDayId: d.nextDayId ?? null };
+  const workouts = d.workouts.map(w => ({ ...w, splitId: split.id }));
+  return { version: 2, unit: d.unit, customMuscles: d.customMuscles, splits: [split], activeSplitId: split.id,
+    exercises: libraryFrom(workouts), workouts };
+}
+
 function normalize(d) {
-  const ok = d && d.version === 1 && Array.isArray(d.split) && Array.isArray(d.workouts)
-    && d.split.every(x => x.id && typeof x.name === 'string' && Array.isArray(x.muscles))
-    && d.workouts.every(w => w.id && /^\d{4}-\d{2}-\d{2}$/.test(w.date) && Array.isArray(w.exercises) && Array.isArray(w.muscles));
+  if (d && d.version === 1) d = migrateV1(d);
+  const ok = d && d.version === 2 && Array.isArray(d.splits) && d.splits.length > 0
+    && d.splits.every(s => s && s.id && typeof s.name === 'string' && validDays(s.days))
+    && validWorkouts(d.workouts)
+    && Array.isArray(d.exercises) && d.exercises.every(x => x && x.id && typeof x.name === 'string' && x.muscle);
   if (!ok) throw new Error('Not a valid workout backup');
   return {
-    ...blank(),
     ...d,
     unit: d.unit === 'lb' ? 'lb' : 'kg',
     customMuscles: Array.isArray(d.customMuscles) ? d.customMuscles : [],
+    activeSplitId: d.splits.some(s => s.id === d.activeSplitId) ? d.activeSplitId : d.splits[0].id,
   };
 }
+
+state = load();

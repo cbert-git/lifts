@@ -42,14 +42,15 @@ window.addEventListener('hashchange', () => {
 // ---------- views ----------
 
 function calendarView() {
-  const t = S.today(), next = S.upNext(), todays = S.workoutOn(t);
+  const t = S.today(), split = S.activeSplit(), next = S.upNext(), todays = S.workoutOn(t);
 
   let card;
   if (!next) {
-    card = `<div class="card"><p>You haven't set up a split yet.</p><a class="btn primary" href="#/split">Set up your split</a></div>`;
+    card = `<div class="card"><div class="muted">${esc(split.name)}</div><p>This split has no days yet.</p>
+      <a class="btn primary" href="#/split">Set up your split</a></div>`;
   } else {
     card = `<div class="card">
-      <div class="muted">Up next · Day ${S.state.split.indexOf(next) + 1} of ${S.state.split.length}</div>
+      <div class="muted">${esc(split.name)} · Up next: Day ${split.days.indexOf(next) + 1} of ${split.days.length}</div>
       <h2>${esc(next.name)}</h2>
       <div class="chips">${chips(next.muscles)}</div>
       ${todays
@@ -72,7 +73,7 @@ function calendarView() {
     <div class="backdrop" data-action="close-sheet"></div>
     <div class="sheet">
       <h3>Log workout · ${niceDate(ui.logDate, { weekday: 'short', month: 'short', day: 'numeric' })}</h3>
-      <select id="log-day">${S.state.split.map((d, i) =>
+      <select id="log-day">${split.days.map((d, i) =>
         `<option value="${d.id}" ${d === next ? 'selected' : ''}>Day ${i + 1}: ${esc(d.name)}</option>`).join('')}</select>
       <div class="row"><button class="btn" data-action="close-sheet">Cancel</button>
       <button class="btn primary" data-action="confirm-log">Confirm</button></div>
@@ -99,7 +100,7 @@ function workoutView(id) {
     <section>
       <h3>${esc(cap(mu))}</h3>
       ${w.exercises.filter(e => e.muscle === mu).map(e => exerciseCard(w, e, unit)).join('')}
-      ${ui.adding === mu ? addExerciseForm(mu)
+      ${ui.adding === mu ? addExerciseForm(w, mu)
         : `<button class="btn small" data-action="show-add" data-muscle="${esc(mu)}">+ Exercise</button>`}
     </section>`).join('');
 
@@ -135,9 +136,16 @@ function exerciseCard(w, e, unit) {
   </div>`;
 }
 
-function addExerciseForm(mu) {
+function addExerciseForm(w, mu) {
+  // Saved exercises for this group that aren't in this workout yet.
+  const inWorkout = w.exercises.filter(e => e.muscle === mu).map(e => e.name.toLowerCase());
+  const saved = S.savedFor(mu).filter(x => !inWorkout.includes(x.name.toLowerCase()));
   return `<div class="card">
-    <input id="ex-name" list="ex-names" placeholder="Exercise name" autocomplete="off">
+    ${saved.length ? `<div class="muted">Saved ${esc(mu)} exercises</div>
+      <div class="chips">${saved.map(x =>
+        `<button class="chip" data-action="pick-saved" data-muscle="${esc(mu)}" data-name="${esc(x.name)}">${esc(x.name)}</button>`).join('')}</div>
+      <div class="muted">Or add a new one</div>` : ''}
+    <input id="ex-name" list="ex-names" placeholder="New exercise name" autocomplete="off">
     <datalist id="ex-names">${S.exerciseNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <div id="ex-preview" class="last" hidden></div>
     <div class="row"><button class="btn" data-action="cancel-add">Cancel</button>
@@ -160,8 +168,30 @@ function progressView() {
 }
 
 function splitView() {
-  const next = S.upNext(), all = S.allMuscles(), last = S.state.split.length - 1;
-  const days = S.state.split.map((d, i) => `
+  const split = S.activeSplit(), splits = S.state.splits;
+  const next = S.upNext(), all = S.allMuscles(), last = split.days.length - 1;
+
+  const splitCard = `<div class="card">
+    <div class="muted">Active split</div>
+    <select data-action="switch-split" aria-label="Switch split">${splits.map(s =>
+      `<option value="${s.id}" ${s === split ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+    <input class="name" value="${esc(split.name)}" data-action="rename-split" data-id="${split.id}" aria-label="Split name">
+    <div class="row"><button class="btn" data-action="add-split">+ New split</button>
+    <button class="btn" data-action="del-split" ${splits.length < 2 ? 'disabled' : ''}>Delete split</button></div>
+  </div>`;
+
+  // Saved exercises grouped by muscle group (shared by all splits).
+  const groups = [...new Set([...all, ...S.state.exercises.map(x => x.muscle)])]
+    .filter(m => S.savedFor(m).length);
+  const savedCard = `<div class="card"><h3>Saved exercises</h3>
+    <p class="muted">Shared by all splits. Renaming also renames logged workouts.</p>
+    ${groups.length ? groups.map(m => `<div class="muted saved-group">${esc(cap(m))}</div>
+      ${S.savedFor(m).map(x => `<div class="saved"><input value="${esc(x.name)}" data-action="rename-saved" data-id="${x.id}" aria-label="Exercise name">
+        <button class="icon" data-action="del-saved" data-id="${x.id}" aria-label="Delete saved exercise">✕</button></div>`).join('')}`).join('')
+      : '<p class="muted">Exercises you add during a workout show up here.</p>'}
+  </div>`;
+
+  const days = split.days.map((d, i) => `
     <div class="card">
       <div class="day-head"><span class="muted">Day ${i + 1}</span>${d === next ? '<span class="tag">Up next</span>' : ''}
         <span class="spacer"></span>
@@ -172,10 +202,13 @@ function splitView() {
       <div class="chips">${all.map(m => `<button class="chip${d.muscles.includes(m) ? ' on' : ''}" data-action="toggle-muscle" data-id="${d.id}" data-m="${esc(m)}">${esc(cap(m))}</button>`).join('')}</div>
     </div>`).join('');
 
-  return `<h1>Your split</h1>
+  return `<h1>Your splits</h1>
     <p class="muted">Changes here only affect future workouts.</p>
+    ${splitCard}
+    <h3>Days in ${esc(split.name)}</h3>
     ${days}
     <button class="btn primary" data-action="add-day">+ Add day</button>
+    ${savedCard}
     <div class="card"><h3>Custom muscle groups</h3>
       <div class="chips">${S.state.customMuscles.map(m => `<button class="chip" data-action="del-muscle" data-m="${esc(m)}">${esc(cap(m))} ✕</button>`).join('')}</div>
       <div class="row"><input id="new-muscle" placeholder="e.g. forearms"><button class="btn" data-action="add-muscle">Add</button></div>
@@ -211,7 +244,7 @@ document.addEventListener('click', e => {
     case 'day': {
       const w = S.workoutOn(d.date);
       if (w) location.hash = `#/workout/${w.id}`;
-      else if (!S.state.split.length) location.hash = '#/split';
+      else if (!S.activeSplit().days.length) location.hash = '#/split';
       else ui.logDate = d.date;
       break;
     }
@@ -253,6 +286,21 @@ document.addEventListener('click', e => {
     case 'metric': ui.metric = d.m; break;
     case 'point': $('#readout').textContent = d.label; return;
 
+    case 'pick-saved':
+      S.addExercise(wid, d.muscle, d.name);
+      ui.adding = null;
+      break;
+
+    case 'add-split': S.addSplit(); break;
+    case 'del-split':
+      if (!confirm(`Delete the split "${S.activeSplit().name}"? Logged workouts and saved exercises are kept.`)) return;
+      S.deleteSplit(S.activeSplit().id);
+      break;
+    case 'del-saved':
+      if (!confirm('Remove this exercise from your saved list? Logged workouts are kept.')) return;
+      S.deleteSaved(d.id);
+      break;
+
     case 'add-day': S.addDay(); break;
     case 'move-day': S.moveDay(d.id, Number(d.dir)); break;
     case 'del-day':
@@ -291,8 +339,24 @@ document.addEventListener('change', e => {
     }
     case 'rename-day':
       if (el.value.trim()) S.renameDay(d.id, el.value.trim());
-      else el.value = S.state.split.find(x => x.id === d.id).name;
+      else el.value = S.activeSplit().days.find(x => x.id === d.id).name;
       break;
+    case 'switch-split': S.switchSplit(el.value); render(); break;
+    case 'rename-split':
+      if (el.value.trim()) {
+        S.renameSplit(d.id, el.value.trim());
+        $(`[data-action="switch-split"] option[value="${d.id}"]`).textContent = el.value.trim();
+      }
+      else el.value = S.activeSplit().name;
+      break;
+    case 'rename-saved': {
+      const ex = S.state.exercises.find(x => x.id === d.id), name = el.value.trim();
+      if (!name || name === ex.name) { el.value = ex.name; break; }
+      if (!confirm(`Rename "${ex.name}" to "${name}"? Logged workouts will use the new name too.`)) { el.value = ex.name; break; }
+      S.renameSaved(d.id, name);
+      render();
+      break;
+    }
     case 'pick-ex': ui.exercise = el.value; render(); break;
     case 'import': importBackup(el.files[0]); el.value = ''; break;
   }

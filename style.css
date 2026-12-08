@@ -108,3 +108,9 @@ nav {
 nav a { display: flex; flex-direction: column; align-items: center; font-size: 1.2rem; text-decoration: none; color: var(--muted); padding: 2px 12px; }
 nav a span { font-size: .7rem; }
 nav a.active { color: var(--accent); }
+
+/* saved exercises */
+.saved { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.saved input { padding: 8px 10px; }
+.saved-group { margin-top: 12px; text-transform: capitalize; }
+.btn:disabled { opacity: .4; cursor: default; }
