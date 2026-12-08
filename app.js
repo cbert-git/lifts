@@ -3,6 +3,10 @@ import { lineChart } from './chart.js';
 import * as R from './ranks.js';
 import { badge } from './badges.js';
 import { playRankUp } from './rankup.js';
+import { icon } from './icons.js';
+import { exerciseArt, drawingFor, drawingUrl } from './drawings.js';
+import * as T from './theme.js';
+import { openWheel } from './wheel.js';
 
 const view = document.getElementById('view');
 const $ = sel => document.querySelector(sel);
@@ -41,7 +45,11 @@ function niceDate(ymd, opts) {
   return new Date(y, m - 1, d).toLocaleDateString(undefined, opts);
 }
 const setText = s => `${s.reps}×${s.weight ? fmt(s.weight) : 'BW'}`;
-const chips = muscles => muscles.map(m => `<span class="chip on">${esc(cap(m))}</span>`).join('');
+const chips = muscles => muscles.map(m => `<span class="chip on"${T.muscleStyle(m)}>${esc(cap(m))}</span>`).join('');
+// Icon + label for a heading or button. The icon is decorative; the text is the label.
+const withIcon = (name, label, size = 20) => `<span class="with-icon">${icon(name, size)}<span>${label}</span></span>`;
+// Whole-screen or whole-card empty state.
+const empty = text => `<div class="empty">${icon('barbell', 40)}<p class="muted">${text}</p></div>`;
 const workoutId = () => location.hash.split('/')[2];
 
 // ---------- routing ----------
@@ -89,7 +97,7 @@ function calendarView() {
   if (!next) {
     card = `<div class="card split">
       <div class="card-head"><span class="title">Up next</span><span class="count">${esc(split.name)}</span></div>
-      <div class="card-body"><p class="muted">This split has no days yet.</p></div>
+      <div class="card-body">${empty('This split has no days yet.')}</div>
       <div class="card-foot"><div class="end"><a class="btn primary" href="#/split">Set up your split</a></div></div>
     </div>`;
   } else {
@@ -99,7 +107,7 @@ function calendarView() {
       <div class="card-body"><div class="next-name">${esc(next.name)}</div><div class="chips">${chips(next.muscles)}</div></div>
       <div class="card-foot">${todays ? `<span class="muted">Today: ${esc(todays.dayName)}</span>` : ''}<div class="end">${todays
         ? `<a class="btn secondary" href="#/workout/${todays.id}">Open today's workout</a>`
-        : '<button class="btn primary" data-action="start-today">Start today</button>'}</div></div>
+        : `<button class="btn primary" data-action="start-today">${withIcon('bolt', 'Start today', 18)}</button>`}</div></div>
     </div>`;
   }
 
@@ -222,7 +230,7 @@ function customControls() {
 
 function workoutView(id) {
   const w = S.getWorkout(id);
-  if (!w) return `<h1>Not found</h1><a class="btn" href="#/">Back to calendar</a>`;
+  if (!w) return `<h1>Not found</h1>${empty("This workout doesn't exist. It may have been deleted.")}<a class="btn" href="#/">Back to calendar</a>`;
   const unit = 'lb';
   // Groups come from the workout's own snapshot, never from the current split.
   const groups = [...new Set([...w.muscles, ...w.exercises.map(e => e.muscle)])];
@@ -230,7 +238,7 @@ function workoutView(id) {
 
   const sections = groups.map(mu => `
     <section>
-      <div class="group-label">${esc(mu)}</div>
+      <div class="group-label"${T.muscleStyle(mu)}>${esc(mu)}</div>
       ${w.exercises.filter(e => e.muscle === mu).map(e => exerciseCard(w, e, unit)).join('')}
       ${ui.adding === mu ? addExerciseForm(w, mu)
         : `<button class="btn secondary pill small" data-action="show-add" data-muscle="${esc(mu)}">+ Exercise</button>`}
@@ -257,7 +265,7 @@ function exerciseCard(w, e, unit) {
     </div>`).join('');
 
   return `<div class="card split">
-    <div class="card-head"><span class="title">${esc(e.name)}</span>${miniRank(e)}<span class="count">${n} set${n === 1 ? '' : 's'}</span>
+    <div class="card-head">${exerciseArt(e.name, savedEntry(e.muscle, e.name)?.liftId)}<span class="title">${esc(e.name)}</span>${miniRank(e)}<span class="count">${n} set${n === 1 ? '' : 's'}</span>
       <button class="icon round" data-action="del-ex" data-ex="${e.id}" aria-label="Delete exercise">✕</button></div>
     <div class="card-body">
       ${last ? `<div class="last">Last time (${niceDate(last.date)}): ${last.sets.map(s => `<b>${setText(s)}</b>`).join(', ')}</div>` : ''}
@@ -437,8 +445,8 @@ function addExerciseForm(w, mu) {
     <div class="card-head"><span class="title">Add ${esc(mu)} exercise</span></div>
     <div class="card-body">
       ${saved.length ? `<div class="muted">Saved</div>
-        <div class="chips">${saved.map(x =>
-          `<button class="chip" data-action="pick-saved" data-muscle="${esc(mu)}" data-name="${esc(x.name)}">${esc(x.name)}</button>`).join('')}</div>
+        <div class="pick-grid">${saved.map(x =>
+          `<button class="pick-tile" data-action="pick-saved" data-muscle="${esc(mu)}" data-name="${esc(x.name)}">${exerciseArt(x.name, x.liftId)}<span>${esc(x.name)}</span></button>`).join('')}</div>
         <div class="muted">Or add a new one</div>` : ''}
       <input id="ex-name" list="ex-names" placeholder="New exercise name" autocomplete="off">
       <datalist id="ex-names">${S.exerciseNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
@@ -455,6 +463,9 @@ function addExerciseForm(w, mu) {
 
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const savedEntry = (muscle, name) => S.state.exercises.find(x => x.muscle === muscle && sameName(x.name, name));
+// A saved exercise with this name, preferring one linked to a lift (Progress lists names only).
+const savedForName = name => name && (S.state.exercises.find(x => x.liftId && sameName(x.name, name))
+  || S.state.exercises.find(x => sameName(x.name, name)));
 const rankOf = saved => (saved?.liftId
   ? R.rankFor(saved.liftId, S.setsFor(saved.muscle, saved.name), S.state.bodyweight) : null);
 const oneDp = lb => Math.round(lb * 10) / 10;
@@ -486,7 +497,7 @@ function rankText(r) {
 function recordText(r) {
   if (!r.rec) return '';
   const pct = r.best !== null ? ` · you're at ${Math.round((r.best / r.rec.lb) * 100)}%` : '';
-  return `<div class="muted">IPF ${r.rec.cls} class record: ${fmt(oneDp(r.rec.lb))} lb${pct}</div>`;
+  return `<div class="muted record">${icon('trophy', 16)}IPF ${r.rec.cls} class record: ${fmt(oneDp(r.rec.lb))} lb${pct}</div>`;
 }
 
 function rankRow(r, title, size) {
@@ -500,7 +511,7 @@ function ranksCard() {
   if (!linked.length) body = '<p class="muted">Link saved exercises to lifts on the <a href="#/split">Split</a> tab to rank them.</p>';
   else if (!S.state.bodyweight) body = NO_BW;
   else body = linked.map(x => { const r = rankOf(x); return rankRow(r, `${esc(x.name)} · ${r.best !== null ? r.name : 'Unranked'}`, 36); }).join('');
-  return `<div class="card"><h3>Ranks</h3>${body}</div>`;
+  return `<div class="card"><h3>${withIcon('medal', 'Ranks')}</h3>${body}</div>`;
 }
 
 function progressView() {
@@ -517,14 +528,16 @@ function progressView() {
   }
 
   return `<h1>Progress</h1>
-    <div class="card"><div class="muted">Total weight lifted</div><div class="big">${fmt(S.totalLifted())} ${unit}</div></div>
+    <div class="card"><div class="muted">${withIcon('weight', 'Total weight lifted', 18)}</div><div class="big">${fmt(S.totalLifted())} ${unit}</div></div>
     ${names.length ? `<div class="card">
-      <select data-action="pick-ex">${names.map(n => `<option ${n === ui.exercise ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <div class="ex-pick">${exerciseArt(ui.exercise, savedForName(ui.exercise)?.liftId)}
+      <select data-action="pick-ex" aria-label="Exercise">${names.map(n => `<option ${n === ui.exercise ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
       ${rankBlock}
+      <div class="muted graph-label">${withIcon('trending-up', 'Progress graph', 18)}</div>
       <div class="seg">${seg('max', 'Heaviest weight')}${seg('volume', 'Total per workout')}</div>
       ${lineChart(S.series(ui.exercise, ui.metric), unit)}
       <div id="readout" class="muted center">Tap a point for its value</div>
-    </div>` : '<p class="muted">Log some sets to see graphs here.</p>'}
+    </div>` : `<div class="card">${empty('Log some sets to see graphs here.')}</div>`}
     ${ranksCard()}`;
 }
 
@@ -552,13 +565,13 @@ function splitView() {
   // Saved exercises grouped by muscle group (shared by all splits).
   const groups = [...new Set([...all, ...S.state.exercises.map(x => x.muscle)])]
     .filter(m => S.savedFor(m).length);
-  const savedCard = `<div class="card"><h3>Saved exercises</h3>
+  const savedCard = `<div class="card"><h3>${withIcon('clipboard-list', 'Saved exercises')}</h3>
     <p class="muted">Shared by all splits. Renaming also renames logged workouts. Link an exercise to a lift to rank it.</p>
-    ${groups.length ? groups.map(m => `<div class="muted saved-group">${esc(cap(m))}</div>
+    ${groups.length ? groups.map(m => `<div class="muted saved-group"${T.muscleStyle(m)}>${esc(cap(m))}</div>
       ${S.savedFor(m).map(x => `<div class="saved"><input value="${esc(x.name)}" data-action="rename-saved" data-id="${x.id}" aria-label="Exercise name">
         <button class="icon" data-action="del-saved" data-id="${x.id}" aria-label="Delete saved exercise">✕</button></div>
         ${liftPicker(x)}`).join('')}`).join('')
-      : '<p class="muted">Exercises you add during a workout show up here.</p>'}
+      : empty('Exercises you add during a workout show up here.')}
   </div>`;
 
   const days = split.days.map((d, i) => `
@@ -569,13 +582,13 @@ function splitView() {
         <button class="icon" data-action="move-day" data-id="${d.id}" data-dir="1" ${i === last ? 'disabled' : ''} aria-label="Move down">▼</button>
         <button class="icon" data-action="del-day" data-id="${d.id}" aria-label="Delete day">✕</button></div>
       <input class="name" value="${esc(d.name)}" data-action="rename-day" data-id="${d.id}" aria-label="Day name">
-      <div class="chips">${all.map(m => `<button class="chip${d.muscles.includes(m) ? ' on' : ''}" data-action="toggle-muscle" data-id="${d.id}" data-m="${esc(m)}">${esc(cap(m))}</button>`).join('')}</div>
+      <div class="chips">${all.map(m => `<button class="chip${d.muscles.includes(m) ? ' on' : ''}"${T.muscleStyle(m)} aria-pressed="${d.muscles.includes(m)}" data-action="toggle-muscle" data-id="${d.id}" data-m="${esc(m)}">${esc(cap(m))}</button>`).join('')}</div>
     </div>`).join('');
 
   return `<h1>Your splits</h1>
     <p class="muted">Changes here only affect future workouts.</p>
     ${splitCard}
-    <h3>Days in ${esc(split.name)}</h3>
+    <h3>${withIcon('calendar-week', `Days in ${esc(split.name)}`)}</h3>
     ${days}
     <button class="btn primary add-day" data-action="add-day">+ Add day</button>
     ${savedCard}
@@ -588,11 +601,12 @@ function splitView() {
 function settingsView() {
   return `<h1>Settings</h1>
     <p class="muted">All weights are in lb.</p>
-    <div class="card"><h3>Bodyweight</h3>
+    <div class="card"><h3>${withIcon('scale', 'Bodyweight')}</h3>
       <div class="set"><input type="number" inputmode="decimal" min="0" step="any" value="${S.state.bodyweight ?? ''}"
         placeholder="—" data-action="bodyweight" aria-label="Bodyweight" aria-describedby="bw-err"> lb</div>
       <div class="err" id="bw-err" role="alert" hidden></div>
       <p class="muted">Used for strength ranks, and for pull-ups and dips. Each workout keeps the bodyweight it was logged with.</p></div>
+    ${appColorCard()}
     <div class="card split"><div class="card-head"><span class="title">Rank-up animation</span></div>
       <div class="card-body"><p class="muted">Plays when a saved or edited set moves a lift up a rank. Preview it here; nothing is saved.</p>
         <select id="ru-to" aria-label="Preview rank">${R.RANKS.slice(1).map((n, i) =>
@@ -600,11 +614,59 @@ function settingsView() {
       <div class="card-foot"><div class="end"><button class="btn primary" data-action="preview-rankup">Preview rank-up</button></div></div></div>
     <div class="card"><h3>Backup</h3>
       <p class="muted">Your data lives only on this device. Export a backup regularly.</p>
-      <div class="row"><button class="btn primary" data-action="export">Export backup</button>
-      <label class="btn">Import backup<input type="file" accept="application/json,.json" data-action="import" hidden></label></div>
+      <div class="row"><button class="btn primary" data-action="export">${withIcon('download', 'Export backup', 18)}</button>
+      <label class="btn">${withIcon('upload', 'Import backup', 18)}<input type="file" accept="application/json,.json" data-action="import" hidden></label></div>
       <p class="muted">${S.state.workouts.length} workouts logged.</p></div>
-    <p class="muted app-version" id="app-version">App version …</p>`;
+    <p class="muted app-version" id="app-version">App version …</p>
+    <p class="muted credit">Exercise drawings from <a href="https://bryllim.github.io/workout-guide/" target="_blank" rel="noopener">Workout Guide</a>
+      by Bryl Lim (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>, resized).
+      Icons from <a href="https://tabler.io/icons" target="_blank" rel="noopener">Tabler Icons</a> (MIT).</p>`;
 }
+
+// App color: preset swatches, a rainbow swatch for any color, and Multi (a color per muscle group).
+function appColorCard() {
+  const t = T.theme, single = t.mode === 'single';
+  const isPreset = T.PRESETS.some(([, c]) => c === t.accent);
+  const swatch = (label, attrs, on, cls = '') => `<button class="swatch${cls}" ${attrs} role="radio" aria-checked="${on}" aria-label="${label}">
+    ${on ? icon('check', 18) : ''}</button>`;
+  const presets = T.PRESETS.map(([name, c]) => swatch(name, `data-action="color-preset" data-c="${c}" style="--sw:${c};--on-sw:${onColor(c)}"`, single && t.accent === c)).join('');
+  const custom = swatch('Any color: open the color wheel', 'data-action="open-wheel" data-target="accent"', single && !isPreset, ' rainbow');
+  const multiStops = Object.values(T.MUSCLE_DEFAULTS).join(',');
+  const multi = swatch('Multi: a color per muscle group', `data-action="color-multi" style="--stops:${multiStops}"`, !single, ' multi');
+  const muscles = single ? '' : `<p class="muted">Each muscle group's chips and headings use its own color. Buttons and tabs keep the main color
+      (<button class="linkish" data-action="open-wheel" data-target="accent">change main color</button>).</p>
+    <div class="muscle-colors">${S.allMuscles().map(m => `<button class="muscle-color" data-action="open-wheel" data-target="muscle" data-m="${esc(m)}">
+      <span class="dot" style="background:${T.muscleColor(m)}"></span><span>${esc(cap(m))}</span></button>`).join('')}</div>`;
+  const changed = !single || t.accent !== T.DEFAULT_ACCENT || Object.keys(t.muscles).length;
+  return `<div class="card"><h3>${withIcon('palette', 'App color')}</h3>
+    <div class="swatches" role="radiogroup" aria-label="App color">${presets}${custom}${multi}</div>
+    <div class="swatch-labels muted">${single ? (isPreset ? T.PRESETS.find(([, c]) => c === t.accent)[0] : `Custom ${t.accent}`) : 'Multi'}</div>
+    ${muscles}
+    ${changed ? '<button class="btn ghost small reset" data-action="color-reset">Reset to default</button>' : ''}
+  </div>`;
+}
+// Opens the color wheel for the main color or one muscle group. The app updates live while
+// dragging; Done saves, Cancel / Esc / tapping outside puts everything back.
+function colorWheel(d, fromRainbow) {
+  const before = JSON.stringify(T.theme), m = d.m;
+  const restore = () => { Object.assign(T.theme, JSON.parse(before)); T.applyTheme(); render(); };
+  const live = hex => {
+    if (d.target === 'muscle') T.theme.muscles[m] = hex;
+    else { T.theme.accent = hex; if (fromRainbow) T.theme.mode = 'single'; }
+    T.applyTheme();
+    render();
+  };
+  const done = hex => { live(hex); T.saveTheme(); render(); };
+  openWheel({
+    title: d.target === 'muscle' ? `${cap(m)} color` : 'App color',
+    color: d.target === 'muscle' ? T.muscleColor(m) : T.theme.accent,
+    onChange: live, onDone: done, onCancel: restore,
+    extra: d.target === 'muscle' && T.theme.muscles[m]
+      ? { label: 'Use default', action: () => { delete T.theme.muscles[m]; T.saveTheme(); render(); } } : null,
+  });
+}
+// Check mark color on a preset swatch: the same white-or-dark rule as the buttons.
+const onColor = T.textOn;
 
 // Ask the running service worker which version it is (shown at the bottom of Settings).
 function showVersion() {
@@ -749,6 +811,21 @@ document.addEventListener('click', e => {
       return;
 
     case 'export': exportBackup(); return;
+
+    case 'color-preset':
+      T.theme.mode = 'single';
+      T.theme.accent = d.c;
+      T.saveTheme();
+      break;
+    case 'color-multi':
+      T.theme.mode = 'multi';
+      T.saveTheme();
+      break;
+    case 'color-reset':
+      ask({ title: 'Reset the app color?', lines: ['Goes back to purple, and every muscle group gets its default color.'], ok: 'Reset' },
+        () => T.resetTheme());
+      return;
+    case 'open-wheel': colorWheel(d, el.closest('.swatch.rainbow') !== null); return;
     default: return;
   }
   render();
@@ -876,5 +953,13 @@ if ('serviceWorker' in navigator) {
     if (location.hash.startsWith('#/settings')) showVersion();
   });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => reg.update()).catch(() => {});
+  // Once the app is up and idle, have the service worker keep the drawings for your exercises
+  // so they show offline. They aren't part of the first load.
+  navigator.serviceWorker.ready.then(reg => setTimeout(() => {
+    const keys = new Set([...S.state.exercises.map(x => [x.name, x.liftId]),
+      ...S.state.workouts.flatMap(w => w.exercises.map(e => [e.name, savedEntry(e.muscle, e.name)?.liftId]))].map(JSON.stringify));
+    const urls = [...new Set([...keys].map(k => drawingFor(...JSON.parse(k))).filter(Boolean))].map(drawingUrl);
+    if (urls.length) reg.active?.postMessage({ type: 'warm-drawings', urls });
+  }, 3000)).catch(() => {});
 }
 render();

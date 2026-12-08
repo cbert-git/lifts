@@ -11,6 +11,8 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="stylesheet" href="style.css">
+  <!-- App color chosen in Settings, applied before the first paint (see theme.js). -->
+  <script>try { var t = JSON.parse(localStorage.getItem('wt-theme')), c = (t && t.css) || {}; for (var k in c) if (/^--(on-)?accent$/.test(k) && /^#[0-9a-f]{6}$/i.test(c[k])) document.documentElement.style.setProperty(k, c[k]); } catch (e) {}</script>
 </head>
 <body>
   <main id="view"></main>

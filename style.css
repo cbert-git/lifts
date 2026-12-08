@@ -1,4 +1,4 @@
-/* Look based on style.png: layered grays, no borders, purple accent. */
+/* Look based on style.png: layered grays, no borders, one accent color (purple by default; Settings → App color). */
 
 @font-face {
   font-family: 'Plus Jakarta Sans';
@@ -16,6 +16,7 @@
   --field: #2A292C;     /* inputs */
   --line: #504F54;
   --accent: #6D6BF9;
+  --on-accent: #FFFFFF; /* text on the accent; theme.js switches it to dark for light colors */
   --text: #FFFFFF;
   --muted: #B6B5BC;     /* secondary text, ~5:1 on cards */
   --yellow: #F5C451;    /* key numbers */
@@ -71,7 +72,7 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
   text-decoration: none; color: var(--text); background: var(--selected); border: 0;
   border-radius: var(--r-ctl); padding: 11px 18px; cursor: pointer; margin-top: 8px;
 }
-.btn.primary { background: var(--accent); color: #fff; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
 .btn.secondary { background: var(--selected); }
 .btn.ghost { background: transparent; color: var(--muted); }
 .btn.danger { background: transparent; color: var(--danger); width: 100%; margin-top: 18px; }
@@ -93,8 +94,8 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
   font: inherit; font-size: .84rem; font-weight: 600; padding: 6px 12px; border-radius: 999px; cursor: pointer;
   border: 0; background: var(--selected); color: var(--text);
 }
-.chip.on { background: var(--accent); color: #fff; }
-.tag { background: var(--accent); color: #fff; font-size: .72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; margin-left: 8px; }
+.chip.on { background: var(--accent); color: var(--on-accent); }
+.tag { background: var(--accent); color: var(--on-accent); font-size: .72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; margin-left: 8px; }
 
 /* pill switch */
 .seg { display: flex; background: var(--footer); border-radius: 999px; padding: 4px; margin: 12px 0; gap: 4px; }
@@ -126,7 +127,7 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
   display: flex; flex-direction: column; align-items: center; justify-content: flex-start; overflow: hidden;
 }
 .day small { font-size: .6rem; line-height: 1.1; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.day.done { background: var(--accent); color: #fff; }
+.day.done { background: var(--accent); color: var(--on-accent); }
 .day.today { box-shadow: inset 0 0 0 2px var(--accent); }
 .day:disabled { opacity: .35; cursor: default; }
 
@@ -237,7 +238,7 @@ body.ru-open { overflow: hidden; }
 }
 .ru-continue {
   left: 50%; transform: translateX(-50%); bottom: calc(32px + env(safe-area-inset-bottom));
-  padding: 14px 40px; background: var(--accent); color: #fff; font-size: 1rem; border-radius: var(--r-ctl);
+  padding: 14px 40px; background: var(--accent); color: var(--on-accent); font-size: 1rem; border-radius: var(--r-ctl);
   box-shadow: 0 8px 24px #0006;
 }
 .ru-skip[hidden], .ru-continue[hidden] { display: none; }
@@ -284,3 +285,73 @@ body.ru-open { overflow: hidden; }
 .dialog .card-body p { margin: 0 0 8px; }
 .dialog .card-body p:last-child { margin-bottom: 0; }
 .btn.primary.destructive { background: var(--danger); color: #1D1D1F; }
+
+/* ---------- icons (Tabler, outline) ---------- */
+.ti { flex: none; display: inline-block; vertical-align: middle; }
+.with-icon { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; }
+.btn .with-icon { gap: 6px; white-space: nowrap; }
+.row .btn:has(.with-icon) { padding-left: 8px; padding-right: 8px; }
+h3 .with-icon .ti { color: var(--muted); }
+.record { display: flex; align-items: center; gap: 6px; }
+.empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 14px 8px 4px; color: var(--muted); }
+.empty p { margin: 0; }
+.graph-label { margin: 14px 0 -4px; }
+
+/* ---------- exercise drawings (tinted to the text color) ---------- */
+.ex-art {
+  flex: none; display: inline-block; background: currentColor;
+  -webkit-mask: var(--img) center / contain no-repeat; mask: var(--img) center / contain no-repeat;
+}
+.ex-art.none { background: none; -webkit-mask: none; mask: none; display: inline-grid; place-items: center; color: var(--muted); }
+.card-head .ex-art { margin: -6px 0 -6px -4px; }
+.ex-pick { display: flex; align-items: center; gap: 12px; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.pick-tile {
+  font: inherit; font-size: .84rem; font-weight: 600; color: var(--text); background: var(--selected); border: 0;
+  border-radius: var(--r-ctl); padding: 10px 6px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; min-width: 0;
+}
+.pick-tile span:last-child { overflow-wrap: anywhere; }
+
+/* ---------- app color ---------- */
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.swatch {
+  width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+  display: grid; place-items: center; background: var(--sw); color: var(--on-sw);
+}
+.swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--text); }
+.swatch.rainbow { background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red); color: #fff; }
+.swatch.multi { background: conic-gradient(var(--stops)); color: #fff; }
+.swatch.rainbow .ti, .swatch.multi .ti { filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000); }
+.swatch-labels { margin-bottom: 4px; }
+.muscle-colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin-top: 8px; }
+.muscle-color {
+  font: inherit; font-size: .88rem; font-weight: 600; color: var(--text); background: var(--inset); border: 0;
+  border-radius: var(--r-ctl); padding: 8px 10px; display: flex; align-items: center; gap: 10px; cursor: pointer; text-align: left;
+}
+.muscle-color .dot { width: 22px; height: 22px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px #fff3; }
+.linkish { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.btn.reset { margin-top: 6px; padding-left: 0; }
+.credit { font-size: .78rem; margin-top: 4px; }
+
+/* Multi: a color per muscle group on its chips and headings (buttons and tabs keep the accent). */
+.chip.on[style*="--m:"] { background: var(--m); color: var(--on-m); }
+.group-label[style*="--m:"], .saved-group[style*="--m:"] { color: var(--m-text); }
+
+/* color wheel sheet */
+.wheel-wrap .backdrop { z-index: 40; }
+.wheel-sheet { z-index: 41; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.wheel-sheet h3 { align-self: flex-start; margin: 0; }
+.wheel { position: relative; width: 240px; height: 240px; border-radius: 50%; touch-action: none; cursor: crosshair; outline: none; }
+.wheel:focus-visible { box-shadow: 0 0 0 3px var(--text); }
+.wheel canvas { width: 240px; height: 240px; display: block; border-radius: 50%; }
+.wheel-knob {
+  position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; border-radius: 50%;
+  box-shadow: 0 0 0 3px #fff, 0 0 0 4px #0008, 0 2px 8px #0008; pointer-events: none;
+}
+.bright { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 4px; }
+.bright input { padding: 0; background: none; accent-color: var(--text); }
+.bright input:focus { box-shadow: none; }
+.wheel-now { display: flex; align-items: center; gap: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.wheel-chip { width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 1px #fff4; }
+.wheel-sheet .row { width: 100%; }
