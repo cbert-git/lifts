@@ -437,7 +437,6 @@ const two = (id, hi, lo) => `<defs><linearGradient id="${id}t" x1="0" y1="0" x2=
   <stop offset=".5" stop-color="${hi}"/><stop offset=".5" stop-color="${lo}"/></linearGradient></defs>`;
 const bold = (id, d, hi, lo) => `${two(id, hi, lo)}<path d="${d}" fill="url(#${id}t)" stroke="${EDGE}" stroke-width="3.5" stroke-linejoin="round"/>`;
 const shieldChip = (id, hi, lo, sym) => `${bold(id, CHIP_SHIELD, hi, lo)}${sym}`;
-const WINGL = 'M31 42C23 42 14 35 11 21C17 25 21 25 23 21C25 26 28 28 31 27Z';
 
 const CHIP = {
   0: id => shieldChip(id, '#9a6a3a', '#6b4422',
@@ -450,7 +449,7 @@ const CHIP = {
   3: id => shieldChip(id, '#f7cf4a', '#c48f0c',
     '<path d="M16 41L14 19L24 28L32 14L40 28L50 19L48 41Z" fill="#3a2706"/><path d="M16 45H48" stroke="#3a2706" stroke-width="4.5" stroke-linecap="round"/>'),
   4: id => shieldChip(id, '#7fe0b8', '#2fa57a',
-    `<path d="${WINGL}" fill="#0f3b2c"/><path d="${WINGL}" fill="#0f3b2c" transform="translate(64 0) scale(-1 1)"/>`),
+    '<path d="M32 15.5L35.9 25.8L46.8 26.2L38.2 33L41.2 43.6L32 37.5L22.8 43.6L25.8 33L17.2 26.2L28.1 25.8Z" fill="#0f3b2c" stroke="#0f3b2c" stroke-width="1.5" stroke-linejoin="round"/>'),
   5: id => `${bold(id, 'M7 22L19 6H45L57 22L32 60Z', '#69a8f0', '#1f5bc4')}
     <path d="M32 17L35.5 29L47 32.5L35.5 36L32 48L28.5 36L17 32.5L28.5 29Z" fill="#ffffff"/>`,
   6: id => shieldChip(id, '#a660e6', '#6a22b8',
