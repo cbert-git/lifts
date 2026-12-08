@@ -51,6 +51,7 @@ function render() {
   const tab = page === 'workout' ? '' : page;
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.page === tab));
   if (ui.adding) $('#ex-name')?.focus();
+  if (page === 'settings') showVersion();
 }
 
 window.addEventListener('hashchange', () => {
@@ -561,7 +562,20 @@ function settingsView() {
       <p class="muted">Your data lives only on this device. Export a backup regularly.</p>
       <div class="row"><button class="btn primary" data-action="export">Export backup</button>
       <label class="btn">Import backup<input type="file" accept="application/json,.json" data-action="import" hidden></label></div>
-      <p class="muted">${S.state.workouts.length} workouts logged.</p></div>`;
+      <p class="muted">${S.state.workouts.length} workouts logged.</p></div>
+    <p class="muted app-version" id="app-version">App version …</p>`;
+}
+
+// Ask the running service worker which version it is (shown at the bottom of Settings).
+function showVersion() {
+  const el = $('#app-version');
+  if (!el) return;
+  const ctl = navigator.serviceWorker?.controller;
+  if (!ctl) { el.textContent = 'App version: not installed yet (online only)'; return; }
+  const ch = new MessageChannel();
+  const timer = setTimeout(() => { el.textContent = 'App version: unknown'; }, 1000);
+  ch.port1.onmessage = e => { clearTimeout(timer); el.textContent = `App version ${e.data}`; };
+  ctl.postMessage({ type: 'version' }, [ch.port2]);
 }
 
 // ---------- events ----------
@@ -785,5 +799,11 @@ async function importBackup(file) {
 // ---------- start ----------
 
 navigator.storage?.persist?.();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  // A new version reloads open pages itself (see sw.js); just refresh the version line.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (location.hash.startsWith('#/settings')) showVersion();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => reg.update()).catch(() => {});
+}
 render();

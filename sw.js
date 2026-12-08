@@ -1,18 +1,70 @@
-// Caches the app files so it works offline. Bump VERSION after changing any file.
-const VERSION = 'v9';
+// Network first, so a change shows up on the next load. The cache is the fallback when the
+// network fails or takes longer than 2 seconds (e.g. at the gym).
+// Bump VERSION after changing any file; Settings shows it.
+const VERSION = 'v10';
+const TIMEOUT_MS = 2000;
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'chart.js', 'ranks.js', 'badges.js', 'rankup.js', 'strength-standards.json',
   'manifest.webmanifest', 'fonts/PlusJakartaSans-Variable.ttf', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
+// Fetch every file fresh (skipping the browser's HTTP cache). If any fails, the install fails
+// and the previous version keeps working.
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(cache => Promise.all(FILES.map(f =>
+    fetch(new Request(f, { cache: 'reload' })).then(res => {
+      if (!res.ok) throw new Error(`${f}: ${res.status}`);
+      return cache.put(f, res);
+    }))))
+    .then(() => self.skipWaiting()));
 });
 
+// Remove older caches and take over open pages. On an upgrade (an older cache existed),
+// reload open pages once so they show the new files. Saved data (localStorage) is untouched.
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
-    .then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    const old = (await caches.keys()).filter(k => k !== VERSION);
+    await Promise.all(old.map(k => caches.delete(k)));
+    await self.clients.claim();
+    if (old.length) {
+      for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url).catch(() => {});
+    }
+  })());
 });
+
+self.addEventListener('message', e => {
+  if (e.data?.type === 'version') e.ports[0]?.postMessage(VERSION);
+});
+
+// Cached copy of a request (query ignored); a page load falls back to the app shell.
+async function fromCache(req) {
+  const cache = await caches.open(VERSION);
+  return (await cache.match(req, { ignoreSearch: true }))
+    || (req.mode === 'navigate' ? cache.match('./') : undefined);
+}
 
 self.addEventListener('fetch', e => {
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request)));
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+
+  // Network request; a good answer also refreshes the cache for offline use.
+  const network = fetch(req).then(async res => {
+    if (res.status === 200) {
+      const url = new URL(req.url);
+      url.search = '';
+      const cache = await caches.open(VERSION);
+      await cache.put(url.href, res.clone());
+    }
+    return res;
+  });
+  e.waitUntil(network.catch(() => {}));   // let a slow answer finish updating the cache
+
+  e.respondWith(new Promise(resolve => {
+    let done = false;
+    const finish = r => { if (!done && r) { done = true; resolve(r); } };
+    const useCache = () => fromCache(req).then(hit => {
+      if (hit) finish(hit);
+      else network.then(finish, () => finish(Response.error()));   // nothing cached: wait for the network
+    });
+    const timer = setTimeout(useCache, TIMEOUT_MS);
+    network.then(res => { clearTimeout(timer); finish(res); }, () => { clearTimeout(timer); useCache(); });
+  }));
 });
