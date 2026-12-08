@@ -311,19 +311,29 @@ function typoWarnings(ex, w, reps, weight) {
   return out;
 }
 
-// In-app confirm popup. Resolves true for "Save anyway", false for "Fix it", Esc or a tap outside.
-function confirmDialog({ title, lines, ok = 'Save anyway', cancel = 'Fix it' }) {
+// In-app popup, used instead of the browser's confirm() and alert().
+// Resolves true for the OK button, false for cancel, Esc or a tap outside.
+// `cancel: null` shows a single OK button (a notice). `danger` makes OK red.
+// Only one is open at a time; a second request while one is showing resolves false.
+function confirmDialog({ title, lines = [], ok = 'Save anyway', cancel = 'Fix it', danger = false }) {
+  if (document.querySelector('.dialog-wrap')) return Promise.resolve(false);
   return new Promise(resolve => {
+    const lastFocus = document.activeElement;
     const wrap = document.createElement('div');
     wrap.className = 'dialog-wrap';
     wrap.innerHTML = `<div class="backdrop" data-close></div>
-      <div class="card split dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+      <div class="card split dialog" role="${cancel === null ? 'alertdialog' : 'dialog'}" aria-modal="true" aria-labelledby="dlg-title">
         <div class="card-head"><span class="title" id="dlg-title">${esc(title)}</span></div>
-        <div class="card-body">${lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>
+        ${lines.length ? `<div class="card-body">${lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>` : ''}
         <div class="card-foot"><div class="end">
-          <button class="btn ghost" data-no>${esc(cancel)}</button><button class="btn primary" data-yes>${esc(ok)}</button>
+          ${cancel === null ? '' : `<button class="btn ghost" data-no>${esc(cancel)}</button>`}<button class="btn primary${danger ? ' destructive' : ''}" data-yes>${esc(ok)}</button>
         </div></div></div>`;
-    const done = v => { document.removeEventListener('keydown', onKey, true); wrap.remove(); resolve(v); };
+    const done = v => {
+      document.removeEventListener('keydown', onKey, true);
+      wrap.remove();
+      if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true });
+      resolve(v);
+    };
     const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } };
     wrap.addEventListener('click', e => {
       e.stopPropagation();
@@ -332,9 +342,19 @@ function confirmDialog({ title, lines, ok = 'Save anyway', cancel = 'Fix it' }) 
     });
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(wrap);
-    wrap.querySelector('[data-no]').focus();
+    (wrap.querySelector('[data-no]') || wrap.querySelector('[data-yes]')).focus();
   });
 }
+
+// Ask first, then run `action` and re-render if confirmed.
+function ask(opts, action) {
+  confirmDialog({ cancel: 'Cancel', ...opts }).then(ok => {
+    if (!ok) return;
+    action();
+    render();
+  });
+}
+const notice = (title, lines = []) => confirmDialog({ title, lines, ok: 'OK', cancel: null });
 
 const typoTitle = (reps, weight) => `Is ${reps} × ${fmt(weight)} lb right?`;
 
@@ -654,9 +674,9 @@ document.addEventListener('click', e => {
       break;
     }
     case 'del-ex':
-      if (!confirm('Delete this exercise and its sets?')) return;
-      S.deleteExercise(wid, d.ex);
-      break;
+      ask({ title: 'Delete this exercise?', lines: ['Its sets in this workout are deleted too.'], ok: 'Delete', danger: true },
+        () => S.deleteExercise(wid, d.ex));
+      return;
     case 'add-set': {
       const ex = S.getWorkout(wid).exercises.find(x => x.id === d.ex);
       const repsEl = $(`#r-${d.ex}`), weightEl = $(`#w-${d.ex}`);
@@ -671,9 +691,8 @@ document.addEventListener('click', e => {
     }
     case 'del-set': S.deleteSet(wid, d.ex, Number(d.i)); break;
     case 'del-workout':
-      if (!confirm('Delete this whole workout?')) return;
-      S.deleteWorkout(wid);
-      location.hash = '#/';
+      confirmDialog({ title: 'Delete this whole workout?', lines: ['Its exercises and sets are deleted too.'], ok: 'Delete', cancel: 'Cancel', danger: true })
+        .then(ok => { if (ok) { S.deleteWorkout(wid); location.hash = '#/'; } });
       return;
 
     case 'metric': ui.metric = d.m; break;
@@ -685,27 +704,29 @@ document.addEventListener('click', e => {
       break;
 
     case 'add-split': S.addSplit(); break;
-    case 'del-split':
-      if (!confirm(`Delete the split "${S.activeSplit().name}"? Logged workouts and saved exercises are kept.`)) return;
-      S.deleteSplit(S.activeSplit().id);
-      break;
+    case 'del-split': {
+      const split = S.activeSplit();
+      ask({ title: `Delete the split "${split.name}"?`, lines: ['Logged workouts and saved exercises are kept.'], ok: 'Delete', danger: true },
+        () => S.deleteSplit(split.id));
+      return;
+    }
     case 'del-saved':
-      if (!confirm('Remove this exercise from your saved list? Logged workouts are kept.')) return;
-      S.deleteSaved(d.id);
-      break;
+      ask({ title: 'Remove this saved exercise?', lines: ['It comes off your saved list. Logged workouts are kept.'], ok: 'Remove', danger: true },
+        () => S.deleteSaved(d.id));
+      return;
 
     case 'add-day': S.addDay(); break;
     case 'move-day': S.moveDay(d.id, Number(d.dir)); break;
     case 'del-day':
-      if (!confirm('Delete this day from your split? Logged workouts are kept.')) return;
-      S.deleteDay(d.id);
-      break;
+      ask({ title: 'Delete this day from your split?', lines: ['Logged workouts are kept.'], ok: 'Delete', danger: true },
+        () => S.deleteDay(d.id));
+      return;
     case 'toggle-muscle': S.toggleDayMuscle(d.id, d.m); break;
     case 'add-muscle': S.addCustomMuscle($('#new-muscle').value); break;
     case 'del-muscle':
-      if (!confirm(`Remove "${d.m}" from the list and from your split days? Logged workouts are kept.`)) return;
-      S.removeCustomMuscle(d.m);
-      break;
+      ask({ title: `Remove "${cap(d.m)}"?`, lines: ['It comes off the list and off your split days. Logged workouts are kept.'], ok: 'Remove', danger: true },
+        () => S.removeCustomMuscle(d.m));
+      return;
 
     case 'export': exportBackup(); return;
     default: return;
@@ -741,9 +762,8 @@ document.addEventListener('change', e => {
     case 'rename-saved': {
       const ex = S.state.exercises.find(x => x.id === d.id), name = el.value.trim();
       if (!name || name === ex.name) { el.value = ex.name; break; }
-      if (!confirm(`Rename "${ex.name}" to "${name}"? Logged workouts will use the new name too.`)) { el.value = ex.name; break; }
-      S.renameSaved(d.id, name);
-      render();
+      confirmDialog({ title: `Rename "${ex.name}" to "${name}"?`, lines: ['Logged workouts will use the new name too.'], ok: 'Rename', cancel: 'Cancel' })
+        .then(ok => { if (ok) { S.renameSaved(d.id, name); render(); } else el.value = ex.name; });
       break;
     }
     case 'custom-days-input': {
@@ -792,12 +812,15 @@ async function importBackup(file) {
   try {
     const text = await file.text();
     JSON.parse(text); // fail early on non-JSON
-    if (!confirm('Replace ALL current data with this backup?')) return;
+    const ok = await confirmDialog({ title: 'Replace all your data with this backup?',
+      lines: ['Everything in the app now is replaced by the backup. Export a backup first if you might want it back.'],
+      ok: 'Replace', cancel: 'Cancel', danger: true });
+    if (!ok) return;
     S.importJSON(text);
-    alert('Backup imported.');
     render();
+    notice('Backup imported', [`${S.state.workouts.length} workout${S.state.workouts.length === 1 ? '' : 's'} loaded.`]);
   } catch (err) {
-    alert(`Import failed: ${err.message}`);
+    notice('Import failed', [err.message]);
   }
 }
 
