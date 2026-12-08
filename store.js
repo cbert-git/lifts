@@ -1,6 +1,6 @@
 // All app data and the rules that change it. Saved to localStorage after every change.
 
-import { matchLift, matchLiftExact, liftById } from './ranks.js';
+import { matchLift, matchLiftExact, liftById, aliasLift } from './ranks.js';
 
 const KEY = 'wt-data';
 export const PRESET_MUSCLES = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'calves', 'abs'];
@@ -9,7 +9,7 @@ const newSplit = name => ({ id: uid(), name, days: [], nextDayId: null });
 
 function blank() {
   const split = newSplit('My split');
-  return { version: 2, matchVersion: 2, bodyweight: null, customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
+  return { version: 2, matchVersion: 3, bodyweight: null, customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
 }
 
 // Loaded at the bottom of this file, once every helper is defined.
@@ -396,14 +396,18 @@ function normalize(d) {
   const standardsLoaded = matchLift('') !== undefined;
   // One-time relink with the looser name matcher. A null that the old exact matcher would
   // have linked means the user picked "Not ranked", so it's left alone.
-  const relink = standardsLoaded && d.matchVersion !== 2;
+  const relink = standardsLoaded && !(d.matchVersion >= 2);
+  // One-time (v3): "Overhead Press", "Barbell Row" and "Leg Press" weren't matched before, so an
+  // unlinked one is linked to its lift. Ones linked to some other lift are left alone.
+  const relinkAliases = standardsLoaded && !(d.matchVersion >= 3);
   return {
     ...rest,
-    matchVersion: standardsLoaded ? 2 : d.matchVersion,
+    matchVersion: standardsLoaded ? 3 : d.matchVersion,
     bodyweight,
     exercises: d.exercises.map(x => {
       if (x.liftId === undefined) return { ...x, liftId: matchLift(x.name) };
       if (relink && x.liftId === null && matchLiftExact(x.name) === null && matchLift(x.name)) return { ...x, liftId: matchLift(x.name) };
+      if (relinkAliases && x.liftId === null && aliasLift(x.name) && liftById(aliasLift(x.name))) return { ...x, liftId: aliasLift(x.name) };
       return x;
     }),
     // Workouts saved before bodyweight was stored per workout use the current bodyweight.

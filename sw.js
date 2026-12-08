@@ -1,7 +1,7 @@
 // Network first, so a change shows up on the next load. The cache is the fallback when the
 // network fails or takes longer than 2 seconds (e.g. at the gym).
 // Bump VERSION after changing any file; Settings shows it.
-const VERSION = 'v15';
+const VERSION = 'v16';
 // Exercise drawings are kept separately: not downloaded at install (so the first load stays
 // small), cached the first time each is shown, and kept across versions.
 const DRAWINGS = 'drawings-v1';
@@ -35,17 +35,39 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('message', e => {
   if (e.data?.type === 'version') e.ports[0]?.postMessage(VERSION);
-  // The page lists the drawings for your exercises; fetch the missing ones in the background.
+  // After the app has loaded, the page asks for the drawings to be kept for offline use: yours
+  // first, then (with `all`) every other one. Only missing files are fetched, so an interrupted
+  // download carries on next time the app opens.
   if (e.data?.type === 'warm-drawings' && Array.isArray(e.data.urls)) {
-    e.waitUntil(caches.open(DRAWINGS).then(async cache => {
-      for (const u of e.data.urls.slice(0, 300)) {
-        const url = new URL(u, self.location.href);
-        if (url.origin !== self.location.origin || !url.pathname.includes('/assets/drawings/') || await cache.match(url.href)) continue;
-        try { const res = await fetch(url.href); if (res.ok) await cache.put(url.href, res); } catch { return; }
-      }
-    }));
+    warming ||= warmDrawings(e.data.urls, e.data.all === true).finally(() => { warming = null; });
+    e.waitUntil(warming);
   }
 });
+
+let warming = null;
+async function warmDrawings(first, all) {
+  const cache = await caches.open(DRAWINGS);
+  const base = new URL('assets/drawings/', self.location.href);
+  const ok = u => u.origin === self.location.origin && u.pathname.startsWith(base.pathname) && u.pathname.endsWith('.png');
+  let urls = first.map(u => new URL(u, self.location.href)).filter(ok).map(u => u.href);
+  if (all) {
+    try {
+      const names = await fetch(new URL('files.json', base)).then(r => (r.ok ? r.json() : []));
+      if (Array.isArray(names)) urls.push(...names.filter(n => /^[a-z0-9-]+$/.test(n)).map(n => new URL(`${n}.png`, base).href));
+    } catch { /* offline: just the ones listed */ }
+  }
+  urls = [...new Set(urls)];
+  let offline = false, i = 0;
+  // Four at a time; stop quietly if the network goes away.
+  const worker = async () => {
+    while (!offline && i < urls.length) {
+      const href = urls[i++];
+      if (await cache.match(href)) continue;
+      try { const res = await fetch(href); if (res.ok) await cache.put(href, res); } catch { offline = true; }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+}
 
 // A drawing: the kept copy if there is one, otherwise the network (then kept).
 async function drawing(req) {

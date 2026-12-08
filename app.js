@@ -4,7 +4,7 @@ import * as R from './ranks.js';
 import { badge } from './badges.js';
 import { playRankUp } from './rankup.js';
 import { icon } from './icons.js';
-import { exerciseArt, drawingFor, drawingUrl } from './drawings.js';
+import { exerciseArt, drawingFor, drawingUrl, checkDrawings } from './drawings.js';
 import * as T from './theme.js';
 import { openWheel } from './wheel.js';
 import * as G from './goals.js';
@@ -65,6 +65,7 @@ function render() {
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.dataset.page === tab));
   if (ui.adding) $('#ex-name')?.focus();
   if (page === 'settings') showVersion();
+  checkDrawings(view);
 }
 
 // The app can stay open past midnight (e.g. on a phone). When the date changes, move the
@@ -1074,13 +1075,15 @@ if ('serviceWorker' in navigator) {
     if (location.hash.startsWith('#/settings')) showVersion();
   });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => reg.update()).catch(() => {});
-  // Once the app is up and idle, have the service worker keep the drawings for your exercises
-  // so they show offline. They aren't part of the first load.
+  // Once the app is up and idle, have the service worker download the drawings for offline use:
+  // yours first, then all the others. They aren't part of the first load. With data saver on,
+  // only yours.
   navigator.serviceWorker.ready.then(reg => setTimeout(() => {
     const keys = new Set([...S.state.exercises.map(x => [x.name, x.liftId]),
       ...S.state.workouts.flatMap(w => w.exercises.map(e => [e.name, savedEntry(e.muscle, e.name)?.liftId]))].map(JSON.stringify));
     const urls = [...new Set([...keys].map(k => drawingFor(...JSON.parse(k))).filter(Boolean))].map(drawingUrl);
-    if (urls.length) reg.active?.postMessage({ type: 'warm-drawings', urls });
+    const all = !navigator.connection?.saveData;
+    if (urls.length || all) reg.active?.postMessage({ type: 'warm-drawings', urls, all });
   }, 3000)).catch(() => {});
 }
 render();

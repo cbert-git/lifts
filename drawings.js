@@ -330,11 +330,40 @@ export function drawingFor(name, liftId) {
 
 export const drawingUrl = slug => `assets/drawings/${slug}.png`;
 
+// Whether each drawing could be loaded: 'ok', 'failed', or 'loading' while being checked.
+// A CSS mask that fails to load shows nothing and fires no event, so each drawing is checked once
+// with an Image; failures show the barbell instead and are forgotten when the device is back online.
+const status = new Map();
+const barbell = size => `<span class="ex-art none" style="width:${size}px;height:${size}px" aria-hidden="true">${icon('barbell', Math.round(size * 0.55))}</span>`;
+
 // The drawing (tinted to the text color) or a barbell icon, at a fixed size. Decorative:
 // the exercise name always sits next to it.
 export function exerciseArt(name, liftId, size = 64) {
   const slug = drawingFor(name, liftId);
-  return slug
-    ? `<span class="ex-art" style="--img:url('${drawingUrl(slug)}');width:${size}px;height:${size}px" aria-hidden="true"></span>`
-    : `<span class="ex-art none" style="width:${size}px;height:${size}px" aria-hidden="true">${icon('barbell', Math.round(size * 0.55))}</span>`;
+  return slug && status.get(slug) !== 'failed'
+    ? `<span class="ex-art" data-slug="${slug}" style="--img:url('${drawingUrl(slug)}');width:${size}px;height:${size}px" aria-hidden="true"></span>`
+    : barbell(size);
 }
+
+// Swap a drawing that can't load for the barbell icon, at the same size.
+const toBarbell = el => { el.outerHTML = barbell(parseInt(el.style.width, 10) || 64); };
+
+// Call after drawing art into the page: checks each new drawing and swaps failures in place.
+export function checkDrawings(root = document) {
+  for (const el of root.querySelectorAll('.ex-art[data-slug]')) {
+    const slug = el.dataset.slug, st = status.get(slug);
+    if (st === 'failed') toBarbell(el);
+    if (st) continue;
+    status.set(slug, 'loading');
+    const img = new Image();
+    img.onload = () => status.set(slug, 'ok');
+    img.onerror = () => {
+      status.set(slug, 'failed');
+      document.querySelectorAll(`.ex-art[data-slug="${slug}"]`).forEach(toBarbell);
+    };
+    img.src = drawingUrl(slug);
+  }
+}
+
+// Back online: try failed drawings again on the next render.
+window.addEventListener('online', () => { for (const [k, v] of status) if (v === 'failed') status.delete(k); });

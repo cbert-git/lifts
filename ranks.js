@@ -20,13 +20,22 @@ export const liftById = id => LIFTS.find(l => l.id === id);
 // "Shoulder Press" ≡ "Shoulder Press (barbell)", "Pull-ups" ≡ "pull up" ≡ "pullups".
 export const nameKey = s => s.toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9]/g, '').replace(/s$/, '');
 
-// Lift id whose name matches, null if none,
+// Common gym names for lifts the standards file names differently.
+// Keys are nameKey()s, so "Presses" (key ...presse) is listed as well.
+export const LIFT_ALIASES = {
+  overheadpres: 'shoulder_press', overheadpresse: 'shoulder_press', barbellrow: 'bent_over_row', legpres: 'leg_press', legpresse: 'leg_press',
+};
+
+// Lift id whose name (or a common alias) matches, null if none,
 // or undefined when the standards file couldn't load (so links aren't decided yet).
 export function matchLift(name) {
   if (!STD) return undefined;
   const key = nameKey(name);
-  return (key && LIFTS.find(l => nameKey(l.name) === key)?.id) || null;
+  if (!key) return null;
+  return LIFTS.find(l => nameKey(l.name) === key)?.id || (liftById(LIFT_ALIASES[key]) ? LIFT_ALIASES[key] : null);
 }
+// The alias's lift id when the name is one of the aliases above, else null.
+export const aliasLift = name => LIFT_ALIASES[nameKey(name)] || null;
 
 // The original exact matcher, kept only to tell auto "no match" apart from a manual "Not ranked".
 export function matchLiftExact(name) {
