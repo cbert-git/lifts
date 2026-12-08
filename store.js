@@ -190,12 +190,39 @@ export function renameSaved(id, newName) {
   state.workouts.forEach(w => w.exercises.forEach(e => {
     if (e.muscle === ex.muscle && same(e.name, ex.name)) e.name = newName;
   }));
+  moveGoal(ex.name, newName);
   if (target) {
     state.exercises = state.exercises.filter(x => x !== ex);
   } else {
     ex.name = newName;
   }
   save();
+}
+
+// ---------- 1RM goals ----------
+// Optional `goals: { "<lowercase name>": { lb } }`, only present once a goal is set. For pull-ups
+// and dips `lb` is added weight. Goals follow the exercise name, like Progress does.
+
+const goalKey = name => name.trim().toLowerCase();
+export const goalFor = name => (name && state.goals?.[goalKey(name)]?.lb) || null;
+export function setGoal(name, lb) {
+  if (!name || !(Number.isFinite(lb) && lb > 0)) return false;
+  state.goals = { ...state.goals, [goalKey(name)]: { lb } };
+  save();
+  return true;
+}
+export function removeGoal(name) {
+  if (!state.goals) return;
+  delete state.goals[goalKey(name)];
+  if (!Object.keys(state.goals).length) delete state.goals;
+  save();
+}
+// A rename carries the goal along; if the new name already has a goal (a merge), that one stays.
+function moveGoal(from, to) {
+  const a = goalKey(from), b = goalKey(to);
+  if (!state.goals?.[a] || a === b) return;
+  if (!state.goals[b]) state.goals[b] = state.goals[a];
+  delete state.goals[a];
 }
 
 // Removes it from the saved list only. Logged workouts are kept.
@@ -347,6 +374,16 @@ function migrateV1(d) {
     exercises: libraryFrom(workouts), workouts };
 }
 
+// { goals } with only valid entries, or {} (no field) when there are none.
+function cleanGoals(g) {
+  if (!g || typeof g !== 'object' || Array.isArray(g)) return {};
+  const goals = {};
+  for (const [k, v] of Object.entries(g)) {
+    if (k.trim() && Number.isFinite(v?.lb) && v.lb > 0) goals[k.trim().toLowerCase()] = { lb: v.lb };
+  }
+  return Object.keys(goals).length ? { goals } : {};
+}
+
 function normalize(d) {
   if (d && d.version === 1) d = migrateV1(d);
   const ok = d && d.version === 2 && Array.isArray(d.splits) && d.splits.length > 0
@@ -354,7 +391,7 @@ function normalize(d) {
     && validWorkouts(d.workouts)
     && Array.isArray(d.exercises) && d.exercises.every(x => x && x.id && typeof x.name === 'string' && x.muscle);
   if (!ok) throw new Error('Not a valid workout backup');
-  const { unit, ...rest } = d; // the app is lb only now; logged numbers are kept as they are
+  const { unit, goals: _goals, ...rest } = d; // lb only now (logged numbers kept as they are); goals are checked below
   const bodyweight = d.bodyweight > 0 ? d.bodyweight : null;
   const standardsLoaded = matchLift('') !== undefined;
   // One-time relink with the looser name matcher. A null that the old exact matcher would
@@ -372,6 +409,8 @@ function normalize(d) {
     // Workouts saved before bodyweight was stored per workout use the current bodyweight.
     workouts: d.workouts.map(w => (w.bodyweight === undefined ? { ...w, bodyweight } : w)),
     customMuscles: Array.isArray(d.customMuscles) ? d.customMuscles : [],
+    // 1RM goals are optional: absent in older data, and a malformed entry is dropped on its own.
+    ...cleanGoals(d.goals),
     activeSplitId: d.splits.some(s => s.id === d.activeSplitId) ? d.activeSplitId : d.splits[0].id,
   };
 }

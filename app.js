@@ -7,6 +7,8 @@ import { icon } from './icons.js';
 import { exerciseArt, drawingFor, drawingUrl } from './drawings.js';
 import * as T from './theme.js';
 import { openWheel } from './wheel.js';
+import * as G from './goals.js';
+import { playGoalReached } from './goalup.js';
 
 const view = document.getElementById('view');
 const $ = sel => document.querySelector(sel);
@@ -27,7 +29,8 @@ const savePrefs = () => localStorage.setItem(UI_KEY, JSON.stringify({ view: ui.v
 
 // Screen-only state. The selected date always starts at today.
 // `selected` is the tapped day shown under the grid; it starts at today.
-const ui = { anchor: startOfDay(new Date()), ...loadPrefs(), selected: S.today(), logDate: null, adding: null, exercise: null, metric: 'max', asking: false };
+const ui = { anchor: startOfDay(new Date()), ...loadPrefs(), selected: S.today(), logDate: null, adding: null, exercise: null, metric: 'max', asking: false,
+  goalEdit: null, goalPrefill: null, openGoal: null };
 
 // ---------- formatting ----------
 
@@ -84,6 +87,9 @@ setInterval(checkNewDay, 60000);
 window.addEventListener('hashchange', () => {
   ui.adding = null;
   ui.logDate = null;
+  // "Set a new goal" from the celebration opens the goal editor on Progress.
+  if (ui.openGoal) Object.assign(ui, { exercise: ui.openGoal.name, goalEdit: ui.openGoal.name, goalPrefill: ui.openGoal.prefill, openGoal: null });
+  else ui.goalEdit = null;
   render();
   window.scrollTo(0, 0);
 });
@@ -268,6 +274,7 @@ function exerciseCard(w, e, unit) {
     <div class="card-head">${exerciseArt(e.name, savedEntry(e.muscle, e.name)?.liftId)}<span class="title">${esc(e.name)}</span>${miniRank(e)}<span class="count">${n} set${n === 1 ? '' : 's'}</span>
       <button class="icon round" data-action="del-ex" data-ex="${e.id}" aria-label="Delete exercise">✕</button></div>
     <div class="card-body">
+      ${goalNote(e.name)}
       ${last ? `<div class="last">Last time (${niceDate(last.date)}): ${last.sets.map(s => `<b>${setText(s)}</b>`).join(', ')}</div>` : ''}
       ${rows || '<div class="muted">No sets yet.</div>'}
       <div class="err" id="err-${e.id}" role="alert" hidden></div>
@@ -394,10 +401,11 @@ async function addSetChecked(wid, ex, reps, weight, repsEl, weightEl) {
     ui.asking = false;
     if (!ok) { weightEl.focus(); return; }   // nothing saved; the typed values stay
   }
-  const before = rankNow(ex);
+  const before = rankNow(ex), goalBefore = G.goalStatus(ex.name)?.state;
   if (!S.addSet(wid, ex.id, reps, weight)) { showSetError(ex.id, "This set couldn't be saved.", repsEl); return; }
   render();
   celebrate(before, ex);
+  checkGoal(ex.name, goalBefore);
 }
 
 // Edit a set after the typo check. Only asks about problems the edit adds.
@@ -413,7 +421,7 @@ async function editSetChecked(wid, ex, i, field, value, el) {
     ui.asking = false;
     if (!ok) { showSetError(ex.id, `Not saved. Fix the ${field}, or change it again to confirm.`, el); el.focus(); return; }
   }
-  const before = rankNow(ex);
+  const before = rankNow(ex), goalBefore = G.goalStatus(ex.name)?.state;
   if (!S.updateSet(wid, ex.id, i, field, value)) { showSetError(ex.id, "This change couldn't be saved.", el); return; }
   clearSetError(ex.id, el);
   $('#w-total').textContent = fmt(S.workoutVolume(S.getWorkout(wid)));
@@ -422,6 +430,10 @@ async function editSetChecked(wid, ex, i, field, value, el) {
     const chip = el.closest('.card')?.querySelector('.rank-chip');
     if (chip) chip.outerHTML = miniRank(ex);
   }
+  // Refresh the goal line the same way (an edit can reach, or un-reach, the goal).
+  const note = el.closest('.card')?.querySelector('.goal-note');
+  if (note) note.outerHTML = goalNote(ex.name);
+  checkGoal(ex.name, goalBefore);
 }
 
 function showSetError(eid, message, el) {
@@ -533,12 +545,102 @@ function progressView() {
       <div class="ex-pick">${exerciseArt(ui.exercise, savedForName(ui.exercise)?.liftId)}
       <select data-action="pick-ex" aria-label="Exercise">${names.map(n => `<option ${n === ui.exercise ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
       ${rankBlock}
+      ${goalBlock(ui.exercise)}
       <div class="muted graph-label">${withIcon('trending-up', 'Progress graph', 18)}</div>
-      <div class="seg">${seg('max', 'Heaviest weight')}${seg('volume', 'Total per workout')}</div>
-      ${lineChart(S.series(ui.exercise, ui.metric), unit)}
+      <div class="seg">${seg('max', 'Heaviest')}${seg('volume', 'Volume')}${seg('e1rm', 'Est. 1RM')}</div>
+      ${progressChart(ui.exercise, unit)}
       <div id="readout" class="muted center">Tap a point for its value</div>
     </div>` : `<div class="card">${empty('Log some sets to see graphs here.')}</div>`}
     ${ranksCard()}`;
+}
+
+// ---------- 1RM goals ----------
+
+// "275 lb", or "+90 lb" for pull-ups and dips (added weight).
+const goalWeight = (lb, added) => `${added ? '+' : ''}${fmt(oneDp(lb))} lb`;
+
+// Goal card section on Progress: set / edit / remove, progress bar, status, weights for 1–8 reps.
+function goalBlock(name) {
+  const g = G.goalStatus(name), added = G.isAdded(G.liftForName(name));
+  const head = (actions = '') => `<div class="goal-head"><span class="goal-title">${withIcon('target', '1RM goal', 18)}</span>${actions}</div>`;
+  if (ui.goalEdit === name) {
+    const v = ui.goalPrefill ?? g?.goal ?? '';
+    return `<div class="goal">${head()}
+      <div class="goal-edit"><input id="goal-input" type="number" inputmode="decimal" min="0" step="any" value="${v}"
+        placeholder="${added ? 'e.g. 45' : 'e.g. 275'}" aria-label="Goal 1RM in ${added ? 'lb added' : 'lb'}" aria-describedby="goal-err">
+        <span class="muted">${added ? 'lb added' : 'lb'}</span></div>
+      ${added ? '<p class="muted goal-hint">For pull-ups and dips the goal is weight added to your bodyweight.</p>' : ''}
+      <div class="err" id="goal-err" role="alert" hidden></div>
+      <div class="goal-actions"><button class="btn ghost small" data-action="goal-cancel">Cancel</button>
+        <button class="btn primary small" data-action="goal-save">Save goal</button></div></div>`;
+  }
+  if (!g) return `<div class="goal"><button class="btn secondary small" data-action="goal-edit">${withIcon('target', 'Set 1RM goal', 16)}</button></div>`;
+  if (g.needsBw) return `<div class="goal">${head(goalButtons())}<p>Goal <b>${goalWeight(g.goal, true)}</b></p>${NO_BW}</div>`;
+
+  const status = g.state === 'reached'
+    ? `<p class="goal-status reached">${icon('check', 18)}Reached ${niceDate(g.hit.date)} with ${g.hit.reps} × ${goalWeight(g.hit.weight, added)}</p>`
+    : g.state === 'ready' ? '<p class="goal-status ready">Your estimate is past your goal. You look ready to test it.</p>'
+      : `<p class="goal-status">${g.best === null ? 'No sets that count toward an estimate yet (1–12 reps).' : `<b>${fmt(oneDp(g.left))} lb</b> to go`}</p>`;
+  const reps = g.reps.map(([r, w]) => `<div><span class="muted">${r} rep${r === 1 ? '' : 's'}</span><b>${added && w === 0 ? 'BW' : goalWeight(w, added)}</b></div>`).join('');
+  return `<div class="goal">${head(goalButtons())}
+    <p>Goal <b>${goalWeight(g.goal, added)}</b> · Best est. 1RM <b>${g.best === null ? '—' : goalWeight(g.best, added)}</b></p>
+    <div class="goal-bar" role="progressbar" aria-label="Progress to goal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(g.pct)}"><span style="width:${g.pct}%"></span></div>
+    ${status}
+    <div class="muted goal-sub">To get there</div>
+    <div class="goal-reps">${reps}</div></div>`;
+}
+const goalButtons = () => `<span class="goal-btns"><button class="btn ghost small" data-action="goal-edit">Edit</button>
+  <button class="btn ghost small" data-action="goal-remove">Remove</button></span>`;
+
+// The progress graph for the chosen metric. Est. 1RM uses the rank maths and shows the goal.
+function progressChart(name, unit) {
+  if (ui.metric !== 'e1rm') return lineChart(S.series(name, ui.metric), unit);
+  const lift = G.liftForName(name), added = G.isAdded(lift);
+  if (added && !(S.state.bodyweight > 0)) return NO_BW;
+  const pts = G.e1rmSeries(name);
+  if (!pts.length) return '<p class="muted">No sets that count toward an estimate yet (1–12 reps).</p>';
+  return lineChart(pts, added ? 'lb added' : unit, { goal: S.goalFor(name) });
+}
+
+// Goal editor's Save: a number above 0, otherwise an inline message and nothing saved.
+function saveGoal() {
+  const el = $('#goal-input'), err = $('#goal-err');
+  if (!el) return;
+  const v = el.value.trim(), n = Number(v);
+  if (el.validity.badInput || v === '' || !Number.isFinite(n) || n <= 0) {
+    err.textContent = 'Enter a goal above 0 lb.';
+    err.hidden = false;
+    el.classList.add('bad');
+    el.focus();
+    return;
+  }
+  S.setGoal(ui.goalEdit, n);
+  ui.goalEdit = null;
+  ui.goalPrefill = null;
+  render();
+}
+
+// Small goal line on a workout's exercise card.
+function goalNote(name) {
+  const g = G.goalStatus(name);
+  if (!g) return '';
+  const tail = g.state === 'reached' ? ' · reached' : g.state === 'ready' ? ' · ready to test' : '';
+  return `<div class="goal-note">${icon('target', 14)}1RM goal ${goalWeight(g.goal, g.added)}${tail}</div>`;
+}
+
+// After a set is saved: celebrate when this save is what reached the goal.
+function checkGoal(name, before) {
+  const g = G.goalStatus(name);
+  if (!g || before === 'reached' || g.state !== 'reached') return;
+  playGoalReached({
+    lift: name, goalText: goalWeight(g.goal, g.added),
+    onNewGoal: () => {
+      ui.openGoal = { name, prefill: g.goal + 5 };
+      ui.metric = 'e1rm';
+      if (location.hash === '#/progress') { window.dispatchEvent(new HashChangeEvent('hashchange')); } else location.hash = '#/progress';
+      setTimeout(() => $('#goal-input')?.focus(), 50);
+    },
+  });
 }
 
 function liftPicker(x) {
@@ -778,6 +880,20 @@ document.addEventListener('click', e => {
       return;
 
     case 'metric': ui.metric = d.m; break;
+    case 'goal-edit':
+      ui.goalEdit = ui.exercise;
+      ui.goalPrefill = null;
+      render();
+      $('#goal-input')?.focus();
+      return;
+    case 'goal-cancel': ui.goalEdit = null; break;
+    case 'goal-save': saveGoal(); return;
+    case 'goal-remove': {
+      const name = ui.exercise;
+      ask({ title: `Remove the 1RM goal for ${name}?`, lines: ['Your logged sets are kept.'], ok: 'Remove', danger: true },
+        () => S.removeGoal(name));
+      return;
+    }
     case 'point': $('#readout').textContent = d.label; return;
 
     case 'pick-saved':
@@ -878,7 +994,7 @@ document.addEventListener('change', e => {
       render();
       break;
     }
-    case 'pick-ex': ui.exercise = el.value; render(); break;
+    case 'pick-ex': ui.exercise = el.value; ui.goalEdit = null; render(); break;
     case 'link-lift': S.linkSaved(d.id, el.value); break;
     case 'bodyweight': {
       // Blank clears it on purpose. Anything else must be a number above 0; otherwise
@@ -910,6 +1026,11 @@ document.addEventListener('input', e => {
 document.addEventListener('keydown', e => {
   // Esc closes the Log workout sheet, like the popups.
   if (e.key === 'Escape' && ui.logDate && !document.querySelector('.dialog-wrap')) { ui.logDate = null; render(); return; }
+  if (e.target.id === 'goal-input') {
+    if (e.key === 'Enter') { e.preventDefault(); saveGoal(); }
+    if (e.key === 'Escape') { ui.goalEdit = null; render(); }
+    return;
+  }
   if (e.key !== 'Enter') return;
   if (e.target.id === 'ex-name') $('[data-action="add-ex"]').click();
   if (e.target.id === 'new-muscle') $('[data-action="add-muscle"]').click();

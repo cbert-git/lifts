@@ -16,14 +16,16 @@ function niceMax(v) {
   return [1, 2, 2.5, 5, 10].map(m => m * p).find(n => n >= v);
 }
 
-export function lineChart(points, unit) {
+// opts.goal draws a dashed line at that value (the axis stretches to include it).
+export function lineChart(points, unit, opts = {}) {
   if (!points.length) return '<p class="muted">No sets logged for this exercise yet.</p>';
 
   const times = points.map(p => dayNum(p.date));
   const thisYear = String(new Date().getFullYear());
   const yr = points.some(p => !p.date.startsWith(thisYear));
   const t0 = Math.min(...times), t1 = Math.max(...times);
-  const vmax = niceMax(Math.max(...points.map(p => p.value)));
+  const goal = opts.goal > 0 ? opts.goal : null;
+  const vmax = niceMax(Math.max(...points.map(p => p.value), goal ?? 0));
   const x = t => (t1 === t0 ? (L + W - R) / 2 : L + ((t - t0) / (t1 - t0)) * (W - L - R));
   const y = v => T + (1 - v / vmax) * (H - T - B);
 
@@ -33,6 +35,10 @@ export function lineChart(points, unit) {
     grid += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`;
     grid += `<text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${num(v)}</text>`;
   }
+
+  const goalLine = goal === null ? ''
+    : `<line class="goal-line" x1="${L}" x2="${W - R}" y1="${y(goal)}" y2="${y(goal)}"/>`
+      + `<text class="goal-label" x="${W - R}" y="${y(goal) - 5}" text-anchor="end">Goal ${num(goal)}</text>`;
 
   const xy = points.map((p, i) => [x(times[i]), y(p.value)]);
   const path = xy.map(([px, py], i) => `${i ? 'L' : 'M'}${px},${py}`).join(' ');
@@ -47,5 +53,5 @@ export function lineChart(points, unit) {
     : `<text class="axis" x="${L}" y="${H - 6}">${short(first, yr)}</text>` +
       `<text class="axis" x="${W - R}" y="${H - 6}" text-anchor="end">${short(last, yr)}</text>`;
 
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${grid}<path class="line" d="${path}"/>${dots}${xLabels}</svg>`;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${grid}${goalLine}<path class="line" d="${path}"/>${dots}${xLabels}</svg>`;
 }
