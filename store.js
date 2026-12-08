@@ -3,7 +3,7 @@
 import { matchLift, matchLiftExact, liftById, aliasLift } from './ranks.js';
 
 const KEY = 'wt-data';
-export const PRESET_MUSCLES = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'calves', 'abs'];
+export const PRESET_MUSCLES = ['chest', 'back', 'shoulders', 'side delts', 'rear delts', 'biceps', 'triceps', 'forearms', 'quads', 'hamstrings', 'glutes', 'calves', 'abs'];
 
 const newSplit = name => ({ id: uid(), name, days: [], nextDayId: null });
 
@@ -166,9 +166,9 @@ export function removeCustomMuscle(name) {
 export const savedFor = muscle =>
   state.exercises.filter(x => x.muscle === muscle).sort((a, b) => a.name.localeCompare(b.name));
 
-function remember(muscle, name) {
+function remember(muscle, name, liftId) {
   if (!state.exercises.some(x => x.muscle === muscle && same(x.name, name))) {
-    state.exercises.push({ id: uid(), name: name.trim(), muscle, liftId: matchLift(name) });
+    state.exercises.push({ id: uid(), name: name.trim(), muscle, liftId: liftId !== undefined ? liftId : matchLift(name) });
   }
 }
 
@@ -247,11 +247,12 @@ export const setsFor = (muscle, name) => state.workouts.flatMap(w =>
 
 // ---------- exercises & sets in a workout ----------
 
-export function addExercise(wid, muscle, name) {
+// liftId: the rank lift a preset is linked to (null = none); omitted, it is matched by name.
+export function addExercise(wid, muscle, name, liftId) {
   const w = getWorkout(wid);
   if (!w || !name.trim()) return;
   w.exercises.push({ id: uid(), name: name.trim(), muscle, sets: [] });
-  remember(muscle, name);
+  remember(muscle, name, liftId);
   save();
 }
 
@@ -416,7 +417,10 @@ function normalize(d) {
     }),
     // Workouts saved before bodyweight was stored per workout use the current bodyweight.
     workouts: d.workouts.map(w => (w.bodyweight === undefined ? { ...w, bodyweight } : w)),
-    customMuscles: Array.isArray(d.customMuscles) ? d.customMuscles : [],
+    // A custom group with a built-in name (Forearms, Side Delts and Rear Delts became built-in) is
+    // merged: it's dropped from the custom list. Days, saved exercises and workouts already use
+    // that same name, so nothing else changes.
+    customMuscles: (Array.isArray(d.customMuscles) ? d.customMuscles : []).filter(m => !PRESET_MUSCLES.includes(m)),
     // 1RM goals are optional: absent in older data, and a malformed entry is dropped on its own.
     ...cleanGoals(d.goals),
     activeSplitId: d.splits.some(s => s.id === d.activeSplitId) ? d.activeSplitId : d.splits[0].id,

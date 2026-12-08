@@ -1,12 +1,12 @@
 // Network first, so a change shows up on the next load. The cache is the fallback when the
 // network fails or takes longer than 2 seconds (e.g. at the gym).
 // Bump VERSION after changing any file; Settings shows it.
-const VERSION = 'v27';
+const VERSION = 'v30';
 // Exercise drawings are kept separately: not downloaded at install (so the first load stays
 // small), cached the first time each is shown, and kept across versions.
 const DRAWINGS = 'drawings-v1';
 const TIMEOUT_MS = 2000;
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'chart.js', 'pager.js', 'ranks.js', 'badges.js', 'rankup.js', 'theme.js', 'icons.js', 'drawings.js', 'wheel.js', 'goals.js', 'goalup.js', 'strength-standards.json',
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'chart.js', 'pager.js', 'ranks.js', 'badges.js', 'rankup.js', 'theme.js', 'icons.js', 'drawings.js', 'presets.js', 'wheel.js', 'goals.js', 'goalup.js', 'strength-standards.json',
   'manifest.webmanifest', 'fonts/PlusJakartaSans-Variable.ttf', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 // Fetch every file fresh (skipping the browser's HTTP cache). If any fails, the install fails

@@ -4,7 +4,8 @@ import * as R from './ranks.js';
 import { badgeIcon } from './badges.js';
 import { playRankUp } from './rankup.js';
 import { icon } from './icons.js';
-import { exerciseArt, drawingFor, drawingUrl, checkDrawings } from './drawings.js';
+import { exerciseArt, drawingFor, drawingUrl, checkDrawings, exerciseKey } from './drawings.js';
+import { PRESETS } from './presets.js';
 import * as T from './theme.js';
 import { openWheel } from './wheel.js';
 import * as G from './goals.js';
@@ -22,6 +23,12 @@ const navLinks = [...document.querySelectorAll('nav a')];
 // The Calendar title shrinks to a slim bar once the page is scrolled (style.css h1.app-title).
 // Only a class flip on a number check: no layout reads while scrolling.
 pageEls[0].addEventListener('scroll', e => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 8), { passive: true });
+// No zoom anywhere. iPhone Safari ignores user-scalable=no in the viewport tag, so its pinch
+// gestures are cancelled here too (no touchmove listener: that would make every scroll wait
+// for the page). style.css also sets touch-action: pan-x pan-y, which still allows scrolling and swiping.
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(type, e => e.preventDefault(), { passive: false });
+}
 const tabOf = hash => { const p = (hash || '').split('/')[1] || ''; return TABS.includes(p) ? p : ''; };
 const routes = Object.fromEntries(TABS.map(t => [t, t ? `#/${t}` : '#/']));
 let cur = TABS.indexOf(tabOf(location.hash));
@@ -142,6 +149,7 @@ function setCurrent(i) {
 // Go to another bottom-bar page (swipe, tab tap or Back). Every page keeps its state; only the
 // Log workout sheet closes.
 function switchTo(i) {
+  closeChartPop();   // leaving the page closes a graph popup
   if (ui.logDate) { ui.logDate = null; shown[0].stamp = null; }
   // "Set a new goal" from the celebration opens the goal editor on Progress.
   if (ui.openGoal) {
@@ -560,25 +568,53 @@ function clearSetError(eid, el) {
 }
 
 function addExerciseForm(w, mu) {
-  // Saved exercises for this group that aren't in this workout yet.
-  const inWorkout = w.exercises.filter(e => e.muscle === mu).map(e => e.name.toLowerCase());
-  const saved = S.savedFor(mu).filter(x => !inWorkout.includes(x.name.toLowerCase()));
+  const key = exerciseKey;
+  const inWorkout = new Set(w.exercises.filter(e => e.muscle === mu).map(e => key(e.name)));
+  // Used before: this group's saved exercises, most recently logged first.
+  const lastUsed = new Map();
+  for (const x of S.state.workouts) for (const e of x.exercises) {
+    if (e.muscle === mu && (lastUsed.get(key(e.name)) || '') < x.date) lastUsed.set(key(e.name), x.date);
+  }
+  const mine = S.savedFor(mu);
+  const saved = mine.filter(x => !inWorkout.has(key(x.name)))
+    .sort((a, b) => (lastUsed.get(key(b.name)) || '').localeCompare(lastUsed.get(key(a.name)) || '') || a.name.localeCompare(b.name));
+  // Presets for this group, minus ones you already have (however you spelled them) or logged here.
+  const have = new Set(mine.map(x => key(x.name)));
+  const presets = (PRESETS[mu] || []).filter(([n]) => !have.has(key(n)) && !inWorkout.has(key(n)));
+  const tile = (name, liftId, attrs) =>
+    `<button class="pick-tile" ${attrs} data-muscle="${esc(mu)}" data-name="${esc(name)}" data-key="${esc(key(name))}">${exerciseArt(name, liftId)}<span>${esc(name)}</span></button>`;
+  const section = (title, tiles) => tiles.length ? `<div class="pick-section"><div class="muted">${title}</div><div class="pick-grid">${tiles.join('')}</div></div>` : '';
   return `<div class="card split add-ex">
     <div class="card-head"><span class="title">Add ${esc(mu)} exercise</span></div>
     <div class="card-body">
-      ${saved.length ? `<div class="muted">Saved</div>
-        <div class="pick-grid">${saved.map(x =>
-          `<button class="pick-tile" data-action="pick-saved" data-muscle="${esc(mu)}" data-name="${esc(x.name)}">${exerciseArt(x.name, x.liftId)}<span>${esc(x.name)}</span></button>`).join('')}</div>
-        <div class="muted">Or add a new one</div>` : ''}
-      <input id="ex-name" list="ex-names" placeholder="New exercise name" autocomplete="off">
-      <datalist id="ex-names">${S.exerciseNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <input id="ex-name" placeholder="Search or type a new exercise" autocomplete="off" aria-label="Search or type an exercise name">
       <div id="ex-preview" class="last" hidden></div>
+      ${section('Used before', saved.map(x => tile(x.name, x.liftId, 'data-action="pick-saved"')))}
+      ${section('Presets', presets.map(([n, , liftId]) => tile(n, liftId, `data-action="pick-preset" data-lift="${liftId || ''}"`)))}
+      <p class="muted pick-none" hidden>No match. Tap Add to add it as a new exercise.</p>
     </div>
     <div class="card-foot"><div class="end">
       <button class="btn ghost" data-action="cancel-add">Cancel</button>
       <button class="btn primary" data-action="add-ex" data-muscle="${esc(mu)}">Add</button>
     </div></div>
   </div>`;
+}
+
+// Live search in the add-exercise form: filters the tiles; the Add button names what it adds
+// when the text isn't one of them.
+function filterExercisePicker(input) {
+  const form = input.closest('.add-ex'), q = input.value.trim(), k = exerciseKey(q), low = q.toLowerCase();
+  let shown = 0, exact = false;
+  for (const t of form.querySelectorAll('.pick-tile')) {
+    const hit = !q || t.dataset.key.includes(k) || t.dataset.name.toLowerCase().includes(low);
+    t.hidden = !hit;
+    if (hit) shown++;
+    if (q && t.dataset.key === k) exact = true;
+  }
+  for (const s of form.querySelectorAll('.pick-section')) s.hidden = !s.querySelector('.pick-tile:not([hidden])');
+  form.querySelector('.pick-none').hidden = !q || shown > 0;
+  const add = form.querySelector('[data-action="add-ex"]');
+  add.textContent = q && !exact ? `Add "${q.length > 24 ? `${q.slice(0, 23)}…` : q}"` : 'Add';
 }
 
 // ---------- ranks ----------
@@ -658,12 +694,54 @@ function progressView() {
       ${goalBlock(ui.exercise)}
       <div class="muted graph-label">${withIcon('trending-up', 'Progress graph', 18)}</div>
       <div class="seg">${seg('max', 'Heaviest')}${seg('volume', 'Volume')}${seg('e1rm', 'Est. 1RM')}</div>
-      ${progressChart(ui.exercise, unit)}
-      <div id="readout" class="muted center">Tap a point for its value</div>
+      <div class="chart-wrap">${progressChart(ui.exercise, unit)}</div>
     </div>` : `<div class="card">${empty('Log some sets to see graphs here.')}</div>`}
     ${ranksCard()}`;
 }
 
+
+// ---------- graph popup ----------
+// Tapping anywhere on a progress graph picks the nearest dot, highlights it and shows its value
+// and date in a small popup above it (below it when there's no room above). A tap elsewhere,
+// a new graph type or lift (the graph is redrawn) or leaving the page closes it.
+function closeChartPop() {
+  document.querySelectorAll('.chart-pop').forEach(p => p.remove());
+  document.querySelectorAll('.chart .dot.on').forEach(d => d.classList.remove('on'));
+}
+
+function openChartPop(chart, x, y) {
+  const dots = [...chart.querySelectorAll('.dot')];
+  if (!dots.length) return;
+  let best = null, bestD = Infinity;
+  for (const dot of dots) {
+    const r = dot.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y);
+    if (d < bestD) { bestD = d; best = dot; }
+  }
+  closeChartPop();
+  best.classList.add('on');
+  const wrap = chart.closest('.chart-wrap'), w = wrap.getBoundingClientRect(), r = best.getBoundingClientRect();
+  const pop = document.createElement('div');
+  pop.className = 'chart-pop';
+  pop.setAttribute('role', 'status');
+  pop.innerHTML = `<b>${esc(best.dataset.v)}</b><span>${esc(best.dataset.d)}</span>`;
+  wrap.appendChild(pop);
+  const cx = r.left + r.width / 2 - w.left, cy = r.top + r.height / 2 - w.top, gap = 12;
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  const left = Math.max(0, Math.min(w.width - pw, cx - pw / 2));
+  const above = r.top + r.height / 2 - gap - ph >= 8;   // room above the dot on screen
+  pop.classList.add(above ? 'above' : 'below');
+  pop.style.left = `${left}px`;
+  pop.style.top = `${above ? cy - gap - ph : cy + gap}px`;
+  pop.style.setProperty('--arrow', `${Math.max(10, Math.min(pw - 10, cx - left))}px`);
+}
+
+document.addEventListener('click', e => {
+  const chart = e.target.closest?.('.chart-wrap .chart');
+  if (chart) openChartPop(chart, e.clientX, e.clientY);
+});
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest?.('.chart-wrap')) closeChartPop();
+}, true);
 // ---------- 1RM goals ----------
 
 // "275 lb", or "+90 lb" for pull-ups and dips (added weight).
@@ -980,6 +1058,9 @@ document.addEventListener('click', e => {
     case 'add-ex': {
       const name = $('#ex-name').value.trim();
       if (!name) return $('#ex-name').focus();
+      // The typed name is one of the tiles (saved or preset): add that one, with its spelling and link.
+      const same = [...el.closest('.add-ex').querySelectorAll('.pick-tile')].find(t => t.dataset.key === exerciseKey(name));
+      if (same) { same.click(); return; }
       S.addExercise(wid, d.muscle, name);
       ui.adding = null;
       break;
@@ -1021,10 +1102,14 @@ document.addEventListener('click', e => {
         () => S.removeGoal(name));
       return;
     }
-    case 'point': $('#readout').textContent = d.label; return;
 
     case 'pick-saved':
       S.addExercise(wid, d.muscle, d.name);
+      ui.adding = null;
+      break;
+    // A preset joins the workout and your saved exercises, linked to its rank lift if it has one.
+    case 'pick-preset':
+      S.addExercise(wid, d.muscle, d.name, d.lift || null);
       ui.adding = null;
       break;
 
@@ -1145,6 +1230,7 @@ document.addEventListener('change', e => {
 // Live "last time" preview while typing an exercise name.
 document.addEventListener('input', e => {
   if (e.target.id !== 'ex-name') return;
+  filterExercisePicker(e.target);
   const w = S.getWorkout(workoutId()), last = S.lastTime(e.target.value, w.date), box = $('#ex-preview');
   box.hidden = !last;
   if (last) box.textContent = `Last time (${niceDate(last.date)}): ${last.sets.map(setText).join(', ')}`;

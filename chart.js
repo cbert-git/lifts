@@ -45,10 +45,9 @@ export function lineChart(points, unit, opts = {}) {
 
   const xy = points.map((p, i) => [x(times[i]), y(p.value)]);
   const path = xy.map(([px, py], i) => `${i ? 'L' : 'M'}${px},${py}`).join(' ');
+  // A tap anywhere on the chart picks the nearest dot and shows these in a popup (app.js).
   const dots = points.map((p, i) =>
-    `<g data-action="point" data-label="${short(p.date, yr)}: ${num(p.value)} ${unit}">` +
-    `<circle class="hit" cx="${xy[i][0]}" cy="${xy[i][1]}" r="12"/>` +
-    `<circle class="dot" cx="${xy[i][0]}" cy="${xy[i][1]}" r="4"/></g>`).join('');
+    `<circle class="dot" cx="${xy[i][0]}" cy="${xy[i][1]}" r="4" data-v="${num(p.value)} ${unit}" data-d="${short(p.date, yr)}"/>`).join('');
 
   const first = points[0].date, last = points[points.length - 1].date;
   const xLabels = first === last

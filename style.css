@@ -26,7 +26,9 @@
   color-scheme: dark;
 }
 
-* { box-sizing: border-box; touch-action: manipulation; } /* no double-tap zoom (iOS ignores user-scalable=no); scrolling and pinch zoom still work. The wheel and rank-up set their own. */
+/* No zoom anywhere: no pinch or double-tap zoom (iOS ignores user-scalable=no, so this and the
+   gesture blocking in app.js do it); scrolling and page swiping still work. The wheel and rank-up set their own. */
+* { box-sizing: border-box; touch-action: pan-x pan-y; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 15px/1.45 'Plus Jakarta Sans', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -52,7 +54,7 @@ html, body { height: 100%; overflow: hidden; }
    instead of nudging the pages sideways. */
 .view { min-height: calc(100% + 1px); }
 /* Graphs and sliders don't change page. */
-.chart, .chart *, input[type=range], [data-swipe="off"] { touch-action: pan-y pinch-zoom; }
+.chart, .chart *, input[type=range], [data-swipe="off"] { touch-action: pan-y; }
 /* No scrollbars anywhere; scrolling still works. */
 * { scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; }
@@ -91,8 +93,9 @@ a { color: var(--accent); }
 .row > * { flex: 1; }
 
 /* ---------- controls ---------- */
-input, select {
-  font: inherit; color: var(--text); background: var(--field); border: 0;
+/* Text at least 16px in every field, or iPhone zooms in when one is tapped. */
+input, select, textarea {
+  font: inherit; font-size: 16px; color: var(--text); background: var(--field); border: 0;
   border-radius: var(--r-ctl); padding: 11px 12px; width: 100%; outline: none;
 }
 input::placeholder { color: #8E8D94; }
@@ -192,6 +195,9 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
 .set-row .icon { margin-left: auto; }
 .card-foot .lbl { color: var(--muted); font-size: .88rem; }
 .add-ex .card-body input { margin-top: 4px; }
+.add-ex .pick-section { margin-top: 12px; }
+.add-ex .pick-tile[hidden], .add-ex [hidden] { display: none; }
+.pick-none { margin: 12px 0 0; }
 .add-ex .last { margin: 10px 0 0; }
 
 /* older generic set rows (settings bodyweight) */
@@ -205,15 +211,30 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
 .saved { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
 .saved input { padding: 9px 10px; }
 .saved-group { margin-top: 12px; text-transform: capitalize; }
-.lift { margin-top: 4px; padding: 8px 10px; font-size: .84rem; color: var(--muted); }
+.lift { margin-top: 4px; padding: 8px 10px; font-size: 16px; color: var(--muted); }
 
 /* ---------- chart & ranks ---------- */
 .chart { width: 100%; height: auto; display: block; margin-top: 6px; }
 .chart .gl { stroke: var(--line); }
 .chart .axis { fill: var(--muted); font-size: 11px; font-family: inherit; }
 .chart .line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
-.chart .dot { fill: var(--accent); }
-.chart .hit { fill: transparent; cursor: pointer; }
+.chart .dot { fill: var(--accent); cursor: pointer; transition: r .12s ease; }
+.chart .dot.on { r: 6.5px; stroke: var(--card); stroke-width: 3; }
+/* Graph popup: value and date of the tapped point (app.js openChartPop). */
+.chart-wrap { position: relative; }
+.chart-pop {
+  position: absolute; z-index: 3; display: flex; flex-direction: column; align-items: center;
+  padding: 6px 10px; border-radius: 10px; background: var(--selected); box-shadow: 0 4px 14px #0007;
+  white-space: nowrap; pointer-events: none; line-height: 1.25;
+}
+.chart-pop b { font-size: .95rem; }
+.chart-pop span { font-size: .78rem; color: var(--muted); }
+.chart-pop::after {
+  content: ''; position: absolute; left: var(--arrow); width: 10px; height: 10px; margin-left: -5px;
+  background: inherit; transform: rotate(45deg);
+}
+.chart-pop.above::after { bottom: -5px; }
+.chart-pop.below::after { top: -5px; }
 .rank-mini { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; color: var(--muted); }
 .rank-row { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
 .rank-row > div { min-width: 0; }

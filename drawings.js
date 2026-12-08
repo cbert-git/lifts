@@ -3,6 +3,7 @@
 // Saved names are matched to drawings by exact name after expanding gym shorthand. When
 // nothing matches confidently, the app shows a barbell icon rather than a guess.
 import { icon } from './icons.js';
+import { PRESET_DRAWING } from './presets.js';
 
 const DRAWINGS = [
   ['ab-wheel', 'Ab Wheel Rollout'],
@@ -319,8 +320,10 @@ const memo = new Map();
 export function drawingFor(name, liftId) {
   const key = `${name}\u0000${liftId || ''}`;
   if (memo.has(key)) return memo.get(key);
-  let hit = null;
+  // A preset (presets.js) uses the drawing chosen for it, including stand-ins.
+  let hit = PRESET_DRAWING.get(String(name).trim().toLowerCase()) || null;
   const rs = readings(name);
+  if (hit) { memo.set(key, hit); return hit; }
   for (const ws of rs) { hit = BY_KEY.get(compact(ws)) || ALIAS_KEY.get(compact(ws)); if (hit) break; }
   if (!hit && liftId) hit = BY_LIFT[liftId] || null;
   if (!hit) for (const ws of rs) { hit = BY_SORTED.get(sorted(ws)); if (hit) break; }
@@ -367,3 +370,8 @@ export function checkDrawings(root = document) {
 
 // Back online: try failed drawings again on the next render.
 window.addEventListener('online', () => { for (const [k, v] of status) if (v === 'failed') status.delete(k); });
+
+// The same exercise however it's written: "DB Bench Presses" and "Dumbbell Bench Press" give the
+// same key (shorthand expanded, plurals and punctuation dropped). Used to hide presets you
+// already have and to filter the add-exercise search.
+export const exerciseKey = name => compact(words(name));
