@@ -54,6 +54,23 @@ function render() {
   if (page === 'settings') showVersion();
 }
 
+// The app can stay open past midnight (e.g. on a phone). When the date changes, move the
+// calendar along if it was showing today, and redraw it. Other screens are left alone so
+// nothing being typed is lost; they read today's date fresh when used.
+let shownToday = S.today();
+function checkNewDay() {
+  const t = S.today();
+  if (t === shownToday) return;
+  if (S.ymd(ui.anchor) === shownToday) ui.anchor = startOfDay(new Date());
+  if (ui.selected === shownToday) ui.selected = t;
+  shownToday = t;
+  const page = location.hash.split('/')[1] || '';
+  if (page === '' && !document.querySelector('.dialog-wrap, .rankup') && !ui.logDate) render();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewDay(); });
+window.addEventListener('focus', checkNewDay);
+setInterval(checkNewDay, 60000);
+
 window.addEventListener('hashchange', () => {
   ui.adding = null;
   ui.logDate = null;
