@@ -2,16 +2,34 @@ import * as S from './store.js';
 import { lineChart } from './chart.js';
 import * as R from './ranks.js';
 import { badge } from './badges.js';
+import { playRankUp } from './rankup.js';
 
 const view = document.getElementById('view');
 const $ = sel => document.querySelector(sel);
 
-// Screen-only state (not saved).
-const ui = { month: firstOfMonth(new Date()), logDate: null, adding: null, exercise: null, metric: 'max' };
+// Calendar view choice, remembered on this device (separate from workout data and backups).
+const UI_KEY = 'wt-ui';
+const CAL_VIEWS = ['day', 'week', 'month', 'custom'];
+const clampDays = n => (Number.isInteger(n) ? Math.min(30, Math.max(2, n)) : 7);
+function loadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(UI_KEY)) || {};
+    return { view: CAL_VIEWS.includes(p.view) ? p.view : 'month', days: clampDays(p.days) };
+  } catch {
+    return { view: 'month', days: 7 };
+  }
+}
+const savePrefs = () => localStorage.setItem(UI_KEY, JSON.stringify({ view: ui.view, days: ui.days }));
+
+// Screen-only state. The selected date always starts at today.
+const ui = { anchor: startOfDay(new Date()), ...loadPrefs(), logDate: null, adding: null, exercise: null, metric: 'max' };
 
 // ---------- formatting ----------
 
-function firstOfMonth(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
+function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const startOfWeek = d => addDays(d, -((d.getDay() + 6) % 7)); // Monday
+const shortDate = d => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (Math.round(n * 100) / 100).toLocaleString();
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -48,28 +66,34 @@ function calendarView() {
 
   let card;
   if (!next) {
-    card = `<div class="card"><div class="muted">${esc(split.name)}</div><p>This split has no days yet.</p>
-      <a class="btn primary" href="#/split">Set up your split</a></div>`;
+    card = `<div class="card split">
+      <div class="card-head"><span class="title">Up next</span><span class="count">${esc(split.name)}</span></div>
+      <div class="card-body"><p class="muted">This split has no days yet.</p></div>
+      <div class="card-foot"><div class="end"><a class="btn primary" href="#/split">Set up your split</a></div></div>
+    </div>`;
   } else {
-    card = `<div class="card">
-      <div class="muted">${esc(split.name)} · Up next: Day ${split.days.indexOf(next) + 1} of ${split.days.length}</div>
-      <h2>${esc(next.name)}</h2>
-      <div class="chips">${chips(next.muscles)}</div>
-      ${todays
-        ? `<a class="btn" href="#/workout/${todays.id}">Open today's workout (${esc(todays.dayName)})</a>`
-        : `<button class="btn primary" data-action="start-today">Start today</button>`}
+    card = `<div class="card split">
+      <div class="card-head"><span class="title">Up next</span>
+        <span class="count">${esc(split.name)} · Day ${split.days.indexOf(next) + 1} of ${split.days.length}</span></div>
+      <div class="card-body"><div class="next-name">${esc(next.name)}</div><div class="chips">${chips(next.muscles)}</div></div>
+      <div class="card-foot">${todays ? `<span class="muted">Today: ${esc(todays.dayName)}</span>` : ''}<div class="end">${todays
+        ? `<a class="btn secondary" href="#/workout/${todays.id}">Open today's workout</a>`
+        : '<button class="btn primary" data-action="start-today">Start today</button>'}</div></div>
     </div>`;
   }
 
-  const y = ui.month.getFullYear(), m = ui.month.getMonth();
-  const offset = (new Date(y, m, 1).getDay() + 6) % 7; // Monday first
-  const days = new Date(y, m + 1, 0).getDate();
-  let cells = '<div></div>'.repeat(offset);
-  for (let d = 1; d <= days; d++) {
-    const date = S.ymd(new Date(y, m, d)), w = S.workoutOn(date);
-    cells += `<button class="day${w ? ' done' : ''}${date === t ? ' today' : ''}" data-action="day" data-date="${date}" ${date > t ? 'disabled' : ''}>
-      <span>${d}</span>${w ? `<small>${esc(w.dayName)}</small>` : ''}</button>`;
-  }
+  const { label, body, foot } = calendarBody(t);
+  const seg = CAL_VIEWS.map(v => `<button class="${ui.view === v ? 'on' : ''}" data-action="cal-view" data-v="${v}">${cap(v)}</button>`).join('');
+  const cal = `<div class="card split cal">
+    <div class="card-head"><div class="seg">${seg}</div></div>
+    <div class="card-body">
+      <div class="month"><button class="icon round" data-action="cal-move" data-dir="-1" aria-label="Previous">‹</button>
+        <strong>${label}</strong>
+        <button class="icon round" data-action="cal-move" data-dir="1" aria-label="Next">›</button></div>
+      ${body}
+    </div>
+    ${foot ? `<div class="card-foot">${foot}</div>` : ''}
+  </div>`;
 
   const sheet = ui.logDate ? `
     <div class="backdrop" data-action="close-sheet"></div>
@@ -81,13 +105,84 @@ function calendarView() {
       <button class="btn primary" data-action="confirm-log">Confirm</button></div>
     </div>` : '';
 
-  return `<h1>Workouts</h1>${card}
-    <div class="card">
-      <div class="month"><button class="icon" data-action="month" data-dir="-1" aria-label="Previous month">‹</button>
-      <strong>${ui.month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong>
-      <button class="icon" data-action="month" data-dir="1" aria-label="Next month">›</button></div>
-      <div class="grid">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="wd">${d}</div>`).join('')}${cells}</div>
-    </div>${sheet}`;
+  return `<h1>Workouts</h1>${card}${cal}${sheet}`;
+}
+
+// Body of the calendar card for the current view. Only logged workouts are shown;
+// nothing is ever planned on future days.
+function calendarBody(t) {
+  const a = ui.anchor;
+  if (ui.view === 'day') return { label: a.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }), ...dayDetail(S.ymd(a), t) };
+  if (ui.view === 'week') {
+    const start = startOfWeek(a);
+    return { label: `${shortDate(start)} – ${shortDate(addDays(start, 6))}`, body: dayRows(start, 7, t) };
+  }
+  if (ui.view === 'custom') {
+    const start = addDays(a, -(ui.days - 1));
+    const foot = `<div class="stepper">
+      <button class="icon round" data-action="custom-days" data-dir="-1" ${ui.days <= 2 ? 'disabled' : ''} aria-label="Fewer days">−</button>
+      <span><b>${ui.days}</b> days</span>
+      <button class="icon round" data-action="custom-days" data-dir="1" ${ui.days >= 30 ? 'disabled' : ''} aria-label="More days">+</button></div>`;
+    return { label: `${shortDate(start)} – ${shortDate(a)}`, body: dayRows(start, ui.days, t), foot };
+  }
+  // month grid
+  const y = a.getFullYear(), m = a.getMonth();
+  const offset = (new Date(y, m, 1).getDay() + 6) % 7; // Monday first
+  const days = new Date(y, m + 1, 0).getDate();
+  let cells = '<div></div>'.repeat(offset);
+  for (let d = 1; d <= days; d++) {
+    const date = S.ymd(new Date(y, m, d)), w = S.workoutOn(date);
+    cells += `<button class="day${w ? ' done' : ''}${date === t ? ' today' : ''}" data-action="day" data-date="${date}" ${date > t ? 'disabled' : ''}>
+      <span>${d}</span>${w ? `<small>${esc(w.dayName)}</small>` : ''}</button>`;
+  }
+  return {
+    label: a.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
+    body: `<div class="grid">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="wd">${d}</div>`).join('')}${cells}</div>`,
+  };
+}
+
+// Day view: that date's muscle groups and logged sets; Start only on today.
+function dayDetail(ds, t) {
+  const w = S.workoutOn(ds);
+  if (w) {
+    const exs = w.exercises.length ? w.exercises.map(e => `<div class="set-row day-ex"><span class="ex-name">${esc(e.name)}</span>
+        <span>${e.sets.length ? e.sets.map(setText).join(', ') : 'No sets'}</span></div>`).join('')
+      : '<p class="muted">No exercises logged.</p>';
+    return {
+      body: `<div class="next-name">${esc(w.dayName)}</div><div class="chips">${chips(w.muscles)}</div>${exs}`,
+      foot: `<div class="end"><a class="btn primary" href="#/workout/${w.id}">Open workout</a></div>`,
+    };
+  }
+  if (ds === t) {
+    const next = S.upNext();
+    if (!next) return { body: '<p class="muted">Set up your split to start a workout.</p>' };
+    return {
+      body: `<p class="muted">Nothing logged yet. Up next: <b>${esc(next.name)}</b></p><div class="chips">${chips(next.muscles)}</div>`,
+      foot: '<div class="end"><button class="btn primary" data-action="start-today">Start today</button></div>',
+    };
+  }
+  if (ds < t) {
+    return {
+      body: '<p class="muted">Nothing logged.</p>',
+      foot: S.activeSplit().days.length ? `<div class="end"><button class="btn secondary" data-action="day" data-date="${ds}">Log workout</button></div>` : '',
+    };
+  }
+  return { body: '<p class="muted">Nothing planned.</p>' };
+}
+
+// Week and Custom: one row per date with that day's muscle chips.
+function dayRows(start, n, t) {
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    const d = addDays(start, i), ds = S.ymd(d), w = S.workoutOn(ds), future = ds > t;
+    rows.push(`<button class="day-row${w ? ' done' : ''}${ds === t ? ' today' : ''}" data-action="day" data-date="${ds}" ${future ? 'disabled' : ''}>
+      <span class="dr-date"><small>${d.toLocaleDateString(undefined, { weekday: 'short' })}</small><b>${d.getDate()}</b></span>
+      <span class="dr-main">${w
+        ? `<span class="dr-name">${esc(w.dayName)}</span><span class="chips">${chips(w.muscles)}</span>`
+        : `<span class="muted">${future ? '' : 'Nothing logged'}</span>`}</span>
+    </button>`);
+  }
+  return `<div class="day-list">${rows.join('')}</div>`;
 }
 
 function workoutView(id) {
@@ -218,6 +313,16 @@ const rankOf = saved => (saved?.liftId
 const oneDp = lb => Math.round(lb * 10) / 10;
 const NO_BW = `<p class="muted">Set your bodyweight in <a href="#/settings">Settings</a> to see ranks.</p>`;
 
+// Rank-up: compare the lift's rank from just before a set is saved with just after.
+// Plays only when an existing rank goes up (not the first rank, not on load), once per save.
+const rankNow = ex => rankOf(savedEntry(ex.muscle, ex.name));
+function celebrate(before, ex) {
+  const after = rankNow(ex);
+  if (before?.best == null || after?.best == null || after.index <= before.index) return false;
+  playRankUp({ from: before.index, to: after.index, lift: after.lift.name });
+  return true;
+}
+
 // Small badge next to an exercise name in the workout view.
 function miniRank(e) {
   const r = rankOf(savedEntry(e.muscle, e.name));
@@ -340,6 +445,11 @@ function settingsView() {
       <div class="set"><input type="number" inputmode="decimal" min="0" step="any" value="${S.state.bodyweight ?? ''}"
         placeholder="—" data-action="bodyweight" aria-label="Bodyweight"> lb</div>
       <p class="muted">Used for strength ranks, and for pull-ups and dips. Each workout keeps the bodyweight it was logged with.</p></div>
+    <div class="card split"><div class="card-head"><span class="title">Rank-up animation</span></div>
+      <div class="card-body"><p class="muted">Plays when a saved or edited set moves a lift up a rank. Preview it here; nothing is saved.</p>
+        <select id="ru-to" aria-label="Preview rank">${R.RANKS.slice(1).map((n, i) =>
+          `<option value="${i + 1}">${R.RANKS[i]} → ${n}</option>`).join('')}</select></div>
+      <div class="card-foot"><div class="end"><button class="btn primary" data-action="preview-rankup">Preview rank-up</button></div></div></div>
     <div class="card"><h3>Backup</h3>
       <p class="muted">Your data lives only on this device. Export a backup regularly.</p>
       <div class="row"><button class="btn primary" data-action="export">Export backup</button>
@@ -373,7 +483,31 @@ document.addEventListener('click', e => {
       if (w) { location.hash = `#/workout/${w.id}`; return; }
       break;
     }
-    case 'month': ui.month = new Date(ui.month.getFullYear(), ui.month.getMonth() + Number(d.dir), 1); break;
+    case 'cal-view':
+      if (!CAL_VIEWS.includes(d.v)) return;
+      ui.view = d.v;
+      savePrefs();
+      break;
+    case 'cal-move': {
+      const dir = Number(d.dir) === -1 ? -1 : 1, a = ui.anchor;
+      if (ui.view === 'month') {
+        // Keep the day where possible, clamped to the target month's length.
+        const last = new Date(a.getFullYear(), a.getMonth() + dir + 1, 0).getDate();
+        ui.anchor = new Date(a.getFullYear(), a.getMonth() + dir, Math.min(a.getDate(), last));
+      } else {
+        ui.anchor = addDays(a, dir * ({ day: 1, week: 7, custom: ui.days }[ui.view]));
+      }
+      break;
+    }
+    case 'custom-days':
+      ui.days = clampDays(ui.days + (Number(d.dir) === -1 ? -1 : 1));
+      savePrefs();
+      break;
+    case 'preview-rankup': {
+      const to = Math.min(R.RANKS.length - 1, Math.max(1, Number($('#ru-to').value) || 1));
+      playRankUp({ from: to - 1, to, lift: 'Preview' });
+      return;
+    }
 
     case 'show-add': ui.adding = d.muscle; break;
     case 'cancel-add': ui.adding = null; break;
@@ -396,8 +530,11 @@ document.addEventListener('click', e => {
       clearSetError(d.ex, repsEl);
       const weight = readWeight(weightEl, S.liftFor(ex));
       if (weight.error) { showSetError(d.ex, weight.error, weightEl); weightEl.focus(); return; }
+      const before = rankNow(ex);
       if (!S.addSet(wid, d.ex, reps.value, weight.value)) { showSetError(d.ex, "This set couldn't be saved.", repsEl); return; }
-      break;
+      render();
+      celebrate(before, ex);
+      return;
     }
     case 'del-set': S.deleteSet(wid, d.ex, Number(d.i)); break;
     case 'del-workout':
@@ -452,9 +589,15 @@ document.addEventListener('change', e => {
       const wid = workoutId(), ex = S.getWorkout(wid).exercises.find(x => x.id === d.ex);
       const read = d.f === 'reps' ? readReps(el) : readWeight(el, S.liftFor(ex));
       if (read.error) { showSetError(d.ex, read.error, el); break; }
+      const before = rankNow(ex);
       if (!S.updateSet(wid, d.ex, Number(d.i), d.f, read.value)) { showSetError(d.ex, "This change couldn't be saved.", el); break; }
       clearSetError(d.ex, el);
       $('#w-total').textContent = fmt(S.workoutVolume(S.getWorkout(wid)));
+      if (celebrate(before, ex)) {
+        // Refresh the rank chip next to the name without re-rendering the inputs.
+        const chip = el.closest('.card')?.querySelector('.rank-chip');
+        if (chip) chip.outerHTML = miniRank(ex);
+      }
       break;
     }
     case 'rename-day':

@@ -104,6 +104,19 @@ const DRAW = [
   },
 ];
 
+// Each rank's colours, taken from its badge gradient (light → dark), plus a readable text colour.
+export const RANK_COLORS = [
+  { light: '#a0703f', dark: '#5c3a1a', ink: '#ffffff' }, // Wood
+  { light: '#f0b27a', dark: '#9a5b26', ink: '#ffffff' }, // Bronze
+  { light: '#f7f9fb', dark: '#9aa3ad', ink: '#1D1D1F' }, // Silver
+  { light: '#ffe98a', dark: '#d19a0c', ink: '#1D1D1F' }, // Gold
+  { light: '#c9fbe6', dark: '#2fb886', ink: '#1D1D1F' }, // Platinum (mint)
+  { light: '#bfe3ff', dark: '#1f63d6', ink: '#ffffff' }, // Diamond (blue)
+  { light: '#e3c4ff', dark: '#7326c9', ink: '#ffffff' }, // Champion (purple)
+  { light: '#ff8a7a', dark: '#a50f1c', ink: '#ffffff' }, // Titan (red)
+  { light: '#ffffff', dark: '#c99a12', ink: '#1D1D1F' }, // Olympian (white with gold)
+];
+
 export function badge(index, size = 36) {
   const id = `bdg${n++}`;
   return `<svg class="badge" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">${DRAW[index](id)}</svg>`;
