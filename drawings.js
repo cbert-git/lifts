@@ -251,7 +251,7 @@ const ALIASES = {
   'side raise': 'lateral-raise', 'side lateral raise': 'lateral-raise', 'lat raise': 'lateral-raise',
   'dumbbell lateral raise': 'lateral-raise', 'pec fly': 'pec-deck', 'machine fly': 'pec-deck', 'chest press': 'machine-chest-press',
   'rope pushdown': 'rope-tricep-pushdown', 'flat dumbbell press': 'dumbbell-bench-press', 'dumbbell bicep curl': 'bicep-curl',
-  'dumbbell curl': 'bicep-curl', 'shoulder press': 'overhead-press', 'dumbbell row': 'one-arm-dumbbell-row', 'tricep dip': 'dip', 'parallel bar dip': 'dip', 'barbell hip thrust': 'hip-thrust',
+  'dumbbell curl': 'bicep-curl', 'barbell curl': 'ez-bar-curl', 'reverse ez bar curl': 'ez-bar-curl', 'shoulder press': 'overhead-press', 'dumbbell row': 'one-arm-dumbbell-row', 'tricep dip': 'dip', 'parallel bar dip': 'dip', 'barbell hip thrust': 'hip-thrust',
 };
 // Lifts linked for ranks, when the name itself doesn't match.
 const BY_LIFT = {
@@ -259,7 +259,7 @@ const BY_LIFT = {
   incline_dumbbell_press: 'incline-dumbbell-press', shoulder_press: 'overhead-press', dumbbell_shoulder_press: 'seated-dumbbell-press',
   lateral_raise: 'lateral-raise', tricep_pushdown: 'tricep-pushdown', dips: 'dip', deadlift: 'deadlift',
   bent_over_row: 'barbell-row', seated_cable_row: 'seated-row', lat_pulldown: 'lat-pulldown', pull_ups: 'pull-up',
-  dumbbell_curl: 'bicep-curl', squat: 'squat', leg_press: 'leg-press', leg_extension: 'leg-extension',
+  barbell_curl: 'ez-bar-curl', dumbbell_curl: 'bicep-curl', squat: 'squat', leg_press: 'leg-press', leg_extension: 'leg-extension',
   romanian_deadlift: 'romanian-deadlift', lying_leg_curl: 'lying-leg-curl',
 };
 
