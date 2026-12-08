@@ -100,16 +100,16 @@ function workoutView(id) {
 
   const sections = groups.map(mu => `
     <section>
-      <h3>${esc(cap(mu))}</h3>
+      <div class="group-label">${esc(mu)}</div>
       ${w.exercises.filter(e => e.muscle === mu).map(e => exerciseCard(w, e, unit)).join('')}
       ${ui.adding === mu ? addExerciseForm(w, mu)
-        : `<button class="btn small" data-action="show-add" data-muscle="${esc(mu)}">+ Exercise</button>`}
+        : `<button class="btn secondary pill small" data-action="show-add" data-muscle="${esc(mu)}">+ Exercise</button>`}
     </section>`).join('');
 
   return `<a class="back" href="#/">‹ Calendar</a>
     <h1>${esc(w.dayName)}</h1>
-    <div class="muted">${niceDate(w.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
-      · Total <span id="w-total">${fmt(S.workoutVolume(w))}</span> ${unit}</div>
+    <div class="subtitle">${niceDate(w.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+      · Total <span id="w-total" class="hl">${fmt(S.workoutVolume(w))}</span> ${unit}</div>
     ${sections}
     <button class="btn danger" data-action="del-workout">Delete workout</button>`;
 }
@@ -120,23 +120,27 @@ function exerciseCard(w, e, unit) {
   const n = e.sets.length;
   const ph = needsWeight(S.liftFor(e)) ? 'lb' : 'BW'; // blank = bodyweight only where that makes sense
   const rows = e.sets.map((s, i) => `
-    <div class="set"><span class="n">${i + 1}</span>
+    <div class="set-row"><span class="n">${i + 1}</span>
       <input type="number" inputmode="numeric" min="1" value="${s.reps}" data-action="edit-set" data-ex="${e.id}" data-i="${i}" data-f="reps" aria-label="Reps"> reps ×
       <input type="number" inputmode="decimal" min="0" step="any" value="${s.weight || ''}" placeholder="${ph}" data-action="edit-set" data-ex="${e.id}" data-i="${i}" data-f="weight" aria-label="Weight"> ${unit}
       <button class="icon" data-action="del-set" data-ex="${e.id}" data-i="${i}" aria-label="Delete set">✕</button>
     </div>`).join('');
 
-  return `<div class="card">
-    <div class="ex-head"><strong>${esc(e.name)}</strong>${miniRank(e)}<span class="muted">${n} set${n === 1 ? '' : 's'}</span>
-      <button class="icon" data-action="del-ex" data-ex="${e.id}" aria-label="Delete exercise">✕</button></div>
-    ${last ? `<div class="last">Last time (${niceDate(last.date)}): ${last.sets.map(setText).join(', ')}</div>` : ''}
-    ${rows}
-    <div class="set add"><span class="n">+</span>
-      <input id="r-${e.id}" type="number" inputmode="numeric" min="1" placeholder="reps" value="${prev?.reps ?? ''}" aria-label="Reps"> reps ×
-      <input id="w-${e.id}" type="number" inputmode="decimal" min="0" step="any" placeholder="${ph}" value="${prev?.weight || ''}" aria-label="Weight"> ${unit}
-      <button class="btn small primary" data-action="add-set" data-ex="${e.id}">Add set</button>
+  return `<div class="card split">
+    <div class="card-head"><span class="title">${esc(e.name)}</span>${miniRank(e)}<span class="count">${n} set${n === 1 ? '' : 's'}</span>
+      <button class="icon round" data-action="del-ex" data-ex="${e.id}" aria-label="Delete exercise">✕</button></div>
+    <div class="card-body">
+      ${last ? `<div class="last">Last time (${niceDate(last.date)}): ${last.sets.map(s => `<b>${setText(s)}</b>`).join(', ')}</div>` : ''}
+      ${rows || '<div class="muted">No sets yet.</div>'}
+      <div class="err" id="err-${e.id}" role="alert" hidden></div>
     </div>
-    <div class="err" id="err-${e.id}" role="alert" hidden></div>
+    <div class="card-foot">
+      <input id="r-${e.id}" type="number" inputmode="numeric" min="1" placeholder="reps" value="${prev?.reps ?? ''}" aria-label="Reps">
+      <span class="lbl">reps ×</span>
+      <input id="w-${e.id}" type="number" inputmode="decimal" min="0" step="any" placeholder="${ph}" value="${prev?.weight || ''}" aria-label="Weight">
+      <span class="lbl">${unit}</span>
+      <div class="end"><button class="btn primary" data-action="add-set" data-ex="${e.id}">Add set</button></div>
+    </div>
   </div>`;
 }
 
@@ -179,24 +183,29 @@ function showSetError(eid, message, el) {
 
 function clearSetError(eid, el) {
   el.classList.remove('bad');
-  const card = $(`#err-${eid}`);
-  if (card && !card.parentElement.querySelector('.bad')) card.hidden = true;
+  const box = $(`#err-${eid}`);
+  if (box && !box.closest('.card').querySelector('.bad')) box.hidden = true;
 }
 
 function addExerciseForm(w, mu) {
   // Saved exercises for this group that aren't in this workout yet.
   const inWorkout = w.exercises.filter(e => e.muscle === mu).map(e => e.name.toLowerCase());
   const saved = S.savedFor(mu).filter(x => !inWorkout.includes(x.name.toLowerCase()));
-  return `<div class="card">
-    ${saved.length ? `<div class="muted">Saved ${esc(mu)} exercises</div>
-      <div class="chips">${saved.map(x =>
-        `<button class="chip" data-action="pick-saved" data-muscle="${esc(mu)}" data-name="${esc(x.name)}">${esc(x.name)}</button>`).join('')}</div>
-      <div class="muted">Or add a new one</div>` : ''}
-    <input id="ex-name" list="ex-names" placeholder="New exercise name" autocomplete="off">
-    <datalist id="ex-names">${S.exerciseNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-    <div id="ex-preview" class="last" hidden></div>
-    <div class="row"><button class="btn" data-action="cancel-add">Cancel</button>
-    <button class="btn primary" data-action="add-ex" data-muscle="${esc(mu)}">Add</button></div>
+  return `<div class="card split add-ex">
+    <div class="card-head"><span class="title">Add ${esc(mu)} exercise</span></div>
+    <div class="card-body">
+      ${saved.length ? `<div class="muted">Saved</div>
+        <div class="chips">${saved.map(x =>
+          `<button class="chip" data-action="pick-saved" data-muscle="${esc(mu)}" data-name="${esc(x.name)}">${esc(x.name)}</button>`).join('')}</div>
+        <div class="muted">Or add a new one</div>` : ''}
+      <input id="ex-name" list="ex-names" placeholder="New exercise name" autocomplete="off">
+      <datalist id="ex-names">${S.exerciseNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div id="ex-preview" class="last" hidden></div>
+    </div>
+    <div class="card-foot"><div class="end">
+      <button class="btn ghost" data-action="cancel-add">Cancel</button>
+      <button class="btn primary" data-action="add-ex" data-muscle="${esc(mu)}">Add</button>
+    </div></div>
   </div>`;
 }
 
@@ -212,7 +221,7 @@ const NO_BW = `<p class="muted">Set your bodyweight in <a href="#/settings">Sett
 // Small badge next to an exercise name in the workout view.
 function miniRank(e) {
   const r = rankOf(savedEntry(e.muscle, e.name));
-  return r && r.best !== null ? `<span class="rank-mini">${badge(r.index, 20)}${r.name}</span>` : '';
+  return r && r.best !== null ? `<span class="rank-chip">${badge(r.index, 18)}${r.name}</span>` : '';
 }
 
 function rankText(r) {
