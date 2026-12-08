@@ -134,7 +134,7 @@ function calendarBody(t) {
     for (let d = start; d <= end; d = addDays(d, 1)) cells += tile(d, t, ui.view === 'custom' && +d === +start);
   }
   const grid = `<div class="grid">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="wd">${d}</div>`).join('')}${cells}</div>`;
-  return { label, body: grid + dayPanel(t), foot: ui.view === 'custom' ? customControls() : '' };
+  return { label, body: (ui.view === 'custom' ? customControls() : '') + grid + dayPanel(t) };
 }
 
 // First and last date shown by the current view.

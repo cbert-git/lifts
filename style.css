@@ -262,7 +262,8 @@ body.ru-open { overflow: hidden; }
 .day-panel { scroll-margin: 16px 0 calc(96px + env(safe-area-inset-bottom)); }
 .dp-date { color: var(--muted); font-size: .8rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .dp-actions { margin-top: 2px; }
-.custom-ctl { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+.custom-ctl { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; margin: 0 0 12px; }
+.custom-ctl .stepper { margin: 0; }
 .stepper label { color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .days-input {
   width: 3.2em; padding: 4px 6px; text-align: center; font: inherit; font-weight: 800; font-size: 1.1rem;
