@@ -1,10 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#1f6feb"/>
-  <g fill="#fff">
-    <rect x="96" y="176" width="48" height="160" rx="12"/>
-    <rect x="368" y="176" width="48" height="160" rx="12"/>
-    <rect x="152" y="208" width="40" height="96" rx="10"/>
-    <rect x="320" y="208" width="40" height="96" rx="10"/>
-    <rect x="192" y="240" width="128" height="32"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><rect width="512" height="512" fill="#0B0B0D"/><g transform="translate(256 256) rotate(-40) scale(0.92) translate(-256 -256)"><rect x="180" y="221" width="152" height="70" fill="#FFFFFF"/><rect x="66" y="166" width="84" height="180" rx="42" fill="#FFFFFF"/><rect x="362" y="166" width="84" height="180" rx="42" fill="#FFFFFF"/><rect x="122" y="118" width="88" height="276" rx="44" fill="#FFFFFF" stroke="#0B0B0D" stroke-width="16"/><rect x="302" y="118" width="88" height="276" rx="44" fill="#FFFFFF" stroke="#0B0B0D" stroke-width="16"/><path fill="none" stroke="#0B0B0D" stroke-width="15" stroke-linecap="round" d="M146 200 C146 168 149 150 164 144"/><path fill="none" stroke="#0B0B0D" stroke-width="15" stroke-linecap="round" d="M330 200 C330 168 333 150 348 144"/><rect x="196" y="221" width="120" height="70" fill="#FFFFFF"/></g></svg>
