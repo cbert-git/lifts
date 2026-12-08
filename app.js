@@ -825,6 +825,8 @@ document.addEventListener('input', e => {
 });
 
 document.addEventListener('keydown', e => {
+  // Esc closes the Log workout sheet, like the popups.
+  if (e.key === 'Escape' && ui.logDate && !document.querySelector('.dialog-wrap')) { ui.logDate = null; render(); return; }
   if (e.key !== 'Enter') return;
   if (e.target.id === 'ex-name') $('[data-action="add-ex"]').click();
   if (e.target.id === 'new-muscle') $('[data-action="add-muscle"]').click();
