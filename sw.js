@@ -1,7 +1,7 @@
 // Network first, so a change shows up on the next load. The cache is the fallback when the
 // network fails or takes longer than 2 seconds (e.g. at the gym).
 // Bump VERSION after changing any file; Settings shows it.
-const VERSION = 'v24';
+const VERSION = 'v25';
 // Exercise drawings are kept separately: not downloaded at install (so the first load stays
 // small), cached the first time each is shown, and kept across versions.
 const DRAWINGS = 'drawings-v1';

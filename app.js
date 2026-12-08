@@ -247,7 +247,7 @@ function calendarView() {
       <button class="btn primary" data-action="confirm-log">Confirm</button></div>
     </div>` : '';
 
-  return `<h1>Workouts</h1>${card}${cal}${sheet}`;
+  return `<h1>LIFTS</h1>${card}${cal}${sheet}`;
 }
 
 // Body of the calendar card for the current view. Only logged workouts are shown;
@@ -1166,7 +1166,7 @@ function exportBackup() {
   const blob = new Blob([S.exportJSON()], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `workouts-${S.today()}.json`;
+  a.download = `LIFTS-${S.today()}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
