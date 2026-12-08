@@ -9,6 +9,7 @@ const SHAKE_MS = 2600;      // shaking + cracks
 const REVEAL_MS = 3300;     // new badge pops in
 const CONTINUE_MS = 4000;   // Continue button appears
 const MAX_SHAKE = 14;       // px at the end of the shake
+const TAP_GRACE_MS = 500;   // screen taps before this don't skip
 
 let active = null;
 
@@ -101,6 +102,14 @@ export function playRankUp({ from, to, lift }) {
   }
   skip.addEventListener('click', close);
   cont.addEventListener('click', close);
+  // A tap anywhere skips while it's animating. Taps in the first half second are ignored,
+  // so the tap that saved the set can't skip it; once Continue shows, only Continue closes.
+  const openedAt = performance.now();
+  root.addEventListener('pointerup', e => {
+    if (e.target.closest('button')) return;
+    if (performance.now() - openedAt < TAP_GRACE_MS || !cont.hidden) return;
+    close();
+  });
   document.addEventListener('keydown', onKey, true);
   skip.focus({ preventScroll: true });
   active = { close };
