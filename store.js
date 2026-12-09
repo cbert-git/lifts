@@ -107,12 +107,26 @@ export function deleteSplit(id) {
 // The saved pointer: used only when the split has no finished workout whose day is still in it.
 const pointerDay = split => split.days.find(d => d.id === split.nextDayId) || split.days[0] || null;
 
+const latestFinishedIn = split =>
+  state.workouts.reduce((a, w) => (w.splitId === split.id && isFinished(w) && (!a || w.date > a.date) ? w : a), null);
+
 // Up next follows the split's order: the day right after the one in this split's most recently
-// finished workout, so moving days around changes what's next straight away.
+// finished workout, so moving days around changes what's next straight away. A day picked by hand
+// (`pick`) comes first, until another workout in this split is finished (or that one is deleted).
 export function upNext(split = activeSplit()) {
-  const last = state.workouts.reduce((a, w) => (w.splitId === split.id && isFinished(w) && (!a || w.date > a.date) ? w : a), null);
+  const last = latestFinishedIn(split);
+  const picked = split.pick && split.pick.after === (last?.id ?? null) && split.days.find(d => d.id === split.pick.dayId);
+  if (picked) return picked;
   const i = last ? split.days.findIndex(d => d.id === last.dayId) : -1;
   return i >= 0 ? split.days[(i + 1) % split.days.length] : pointerDay(split);
+}
+
+// Make a day of the active split up next by hand. Ending the next workout clears it.
+export function setUpNext(dayId) {
+  const split = activeSplit();
+  if (!split.days.some(d => d.id === dayId)) return;
+  split.pick = { dayId, after: latestFinishedIn(split)?.id ?? null };
+  save();
 }
 
 // Workouts saved before "End workout" existed have no `finished` field: they count as finished.

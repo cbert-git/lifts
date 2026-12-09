@@ -1,7 +1,7 @@
 // Network first, so a change shows up on the next load. The cache is the fallback when the
 // network fails or takes longer than 2 seconds (e.g. at the gym).
 // Bump VERSION after changing any file; Settings shows it.
-const VERSION = 'v33';
+const VERSION = 'v34';
 // Caches are shared by every site on this origin (e.g. other GitHub Pages repos), so ours are
 // prefixed and only ours are ever deleted.
 const SHELL = `lifts-${VERSION}`;

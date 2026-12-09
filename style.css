@@ -210,6 +210,7 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
 /* ---------- split ---------- */
 .day-head { display: flex; align-items: center; }
 .spacer { flex: 1; }
+.day-head .make-next { margin-left: 4px; padding: 3px 9px; font-size: .72rem; }
 .name { font-weight: 600; margin-top: 6px; }
 .saved { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
 .saved input { padding: 9px 10px; }

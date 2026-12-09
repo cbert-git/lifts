@@ -912,7 +912,8 @@ function splitView() {
 
   const days = split.days.map((d, i) => `
     <div class="card">
-      <div class="day-head"><span class="muted">Day ${i + 1}</span>${d === next ? '<span class="tag">Up next</span>' : ''}
+      <div class="day-head"><span class="muted">Day ${i + 1}</span>${d === next ? '<span class="tag">Up next</span>'
+        : `<button class="btn ghost small make-next" data-action="set-next" data-id="${d.id}">Make up next</button>`}
         <span class="spacer"></span>
         <button class="icon" data-action="move-day" data-id="${d.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up">▲</button>
         <button class="icon" data-action="move-day" data-id="${d.id}" data-dir="1" ${i === last ? 'disabled' : ''} aria-label="Move down">▼</button>
@@ -1164,6 +1165,7 @@ document.addEventListener('click', e => {
       return;
 
     case 'add-day': S.addDay(); break;
+    case 'set-next': S.setUpNext(d.id); break;
     case 'move-day': S.moveDay(d.id, Number(d.dir)); break;
     case 'del-day':
       ask({ title: 'Delete this day from your split?', lines: ['Logged workouts are kept.'], ok: 'Delete', danger: true },
