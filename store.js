@@ -15,6 +15,10 @@ function blank() {
 // Loaded at the bottom of this file, once every helper is defined.
 export let state;
 
+// The saved text this window last read or wrote. If localStorage holds something else, another
+// window (a second tab, or the installed app) saved since then.
+let lastRaw = null;
+
 function load() {
   const raw = localStorage.getItem(KEY);
   if (!raw) return blank();
@@ -23,7 +27,8 @@ function load() {
     if (data.version !== 2) localStorage.setItem(`${KEY}-v${data.version}-backup`, raw); // keep pre-upgrade copy
     else if ('unit' in data) localStorage.setItem(`${KEY}-before-lb-only-backup`, raw);
     const s = normalize(data);
-    localStorage.setItem(KEY, JSON.stringify(s));
+    lastRaw = JSON.stringify(s);
+    localStorage.setItem(KEY, lastRaw);
     return s;
   } catch {
     localStorage.setItem(`${KEY}-unreadable`, raw); // never overwrite data we couldn't read
@@ -36,7 +41,23 @@ export let rev = 0;
 
 export function save() {
   rev++;
-  localStorage.setItem(KEY, JSON.stringify(state));
+  lastRaw = JSON.stringify(state);
+  localStorage.setItem(KEY, lastRaw);
+}
+
+// Picks up data another window saved, so this one never shows, or saves over, an old copy.
+// Returns true when the data changed. Nothing is written back.
+export function syncFromStorage() {
+  const raw = localStorage.getItem(KEY);
+  if (raw === null || raw === lastRaw) return false;
+  try {
+    state = normalize(JSON.parse(raw));
+  } catch {
+    return false;   // unreadable: keep what this window has
+  }
+  lastRaw = raw;
+  rev++;
+  return true;
 }
 
 // ---------- helpers ----------
@@ -51,7 +72,6 @@ export const allMuscles = () => [...PRESET_MUSCLES, ...state.customMuscles];
 export const getWorkout = id => state.workouts.find(w => w.id === id);
 export const workoutOn = date => state.workouts.find(w => w.date === date);
 const byDate = (list = state.workouts) => [...list].sort((a, b) => a.date.localeCompare(b.date));
-const latestDate = () => state.workouts.reduce((max, w) => (w.date > max ? w.date : max), '');
 const findEx = (wid, eid) => getWorkout(wid)?.exercises.find(e => e.id === eid);
 
 // ---------- splits ----------
@@ -88,27 +108,56 @@ export function upNext(split = activeSplit()) {
   return split.days.find(d => d.id === split.nextDayId) || split.days[0] || null;
 }
 
+// Workouts saved before "End workout" existed have no `finished` field: they count as finished.
+export const isFinished = w => w.finished !== false;
+// No finished workout other than `w` is dated after it.
+const isLatestFinished = w => !state.workouts.some(x => x !== w && isFinished(x) && x.date > w.date);
+
+// Starts a workout. The split moves on only when it is ended (endWorkout).
 export function confirmWorkout(date, dayId) {
   const split = activeSplit(), day = split.days.find(d => d.id === dayId);
   if (!day || workoutOn(date) || date > today()) return null;
-  const isLatest = date > latestDate();
   // Snapshot the day so later split edits never change this workout.
   // Bodyweight is saved with the workout so later changes don't alter its totals.
-  const w = { id: uid(), date, splitId: split.id, dayId, dayName: day.name, muscles: [...day.muscles], bodyweight: state.bodyweight, exercises: [] };
+  const w = { id: uid(), date, splitId: split.id, dayId, dayName: day.name, muscles: [...day.muscles], bodyweight: state.bodyweight, exercises: [], finished: false };
   state.workouts.push(w);
-  if (isLatest) split.nextDayId = split.days[(split.days.indexOf(day) + 1) % split.days.length].id;
   save();
   return w;
+}
+
+// Marks the workout finished and, if it's the latest one, makes the day after it up next in its
+// own split. Ending an already finished workout does nothing, so it can never skip a day.
+export function endWorkout(id) {
+  const w = getWorkout(id);
+  if (!w || isFinished(w)) return false;
+  w.finished = true;
+  const split = state.splits.find(s => s.id === w.splitId), i = split ? split.days.findIndex(d => d.id === w.dayId) : -1;
+  if (i >= 0 && isLatestFinished(w)) split.nextDayId = split.days[(i + 1) % split.days.length].id;
+  save();
+  return true;
 }
 
 export function deleteWorkout(id) {
   const w = getWorkout(id);
   if (!w) return;
-  const wasLatest = w.date === latestDate();
+  // Only a finished workout moved the split on, so only that one moves it back.
+  const wasLatest = isFinished(w) && isLatestFinished(w);
   state.workouts = state.workouts.filter(x => x !== w);
   const split = state.splits.find(s => s.id === w.splitId);
   if (wasLatest && split?.days.some(d => d.id === w.dayId)) split.nextDayId = w.dayId;
   save();
+}
+
+// Summary of one workout: total weight lifted (weight × reps, added up) and its top 3 lifts.
+// A lift is each exercise's best set by estimated 1RM (Epley, as in ranks.js, every rep count).
+export function workoutSummary(w) {
+  const est = s => (s.reps === 1 ? s.weight : s.weight * (1 + s.reps / 30));
+  const total = w.exercises.reduce((sum, e) => sum + e.sets.reduce((t, s) => t + (s.weight || 0) * s.reps, 0), 0);
+  const top = w.exercises.filter(e => e.sets.length).map((e, order) => {
+    const set = e.sets.reduce((b, s) => (est(s) > est(b) || (est(s) === est(b) && s.weight > b.weight) ? s : b));
+    return { name: e.name, set, e1rm: est(set), order };
+  }).sort((a, b) => b.e1rm - a.e1rm || b.set.weight - a.set.weight || a.order - b.order).slice(0, 3);
+  return { total, top };
 }
 
 const findDay = id => activeSplit().days.find(d => d.id === id);
@@ -389,6 +438,17 @@ function cleanGoals(g) {
   return Object.keys(goals).length ? { goals } : {};
 }
 
+// One-time repair (finishVersion 1): a split whose latest logged workout is still its "up next"
+// day didn't move on, so the day after it becomes up next. Workouts aren't touched.
+function moveStuckSplits(splits, workouts) {
+  return splits.map(s => {
+    const latest = workouts.filter(w => w.splitId === s.id).reduce((a, w) => (!a || w.date > a.date ? w : a), null);
+    const i = latest ? s.days.findIndex(x => x.id === latest.dayId) : -1;
+    if (i < 0 || upNext(s)?.id !== latest.dayId) return s;
+    return { ...s, nextDayId: s.days[(i + 1) % s.days.length].id };
+  });
+}
+
 function normalize(d) {
   if (d && d.version === 1) d = migrateV1(d);
   const ok = d && d.version === 2 && Array.isArray(d.splits) && d.splits.length > 0
@@ -423,6 +483,8 @@ function normalize(d) {
     customMuscles: (Array.isArray(d.customMuscles) ? d.customMuscles : []).filter(m => !PRESET_MUSCLES.includes(m)),
     // 1RM goals are optional: absent in older data, and a malformed entry is dropped on its own.
     ...cleanGoals(d.goals),
+    splits: d.finishVersion >= 1 ? d.splits : moveStuckSplits(d.splits, d.workouts),
+    finishVersion: 1,
     activeSplitId: d.splits.some(s => s.id === d.activeSplitId) ? d.activeSplitId : d.splits[0].id,
   };
 }

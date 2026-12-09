@@ -95,9 +95,10 @@ const workoutId = () => location.hash.split('/')[2];
 // ---------- routing ----------
 
 function pageHtml(route) {
-  const [, page = '', id] = route.split('/');
+  const [, page = '', id, sub] = route.split('/');
   const pageViews = { '': calendarView, progress: progressView, split: splitView, settings: settingsView };
-  return page === 'workout' ? workoutView(id) : (pageViews[page] || calendarView)();
+  if (page === 'workout') return sub === 'summary' ? summaryView(id) : workoutView(id);
+  return (pageViews[page] || calendarView)();
 }
 
 function paintPage(i, route) {
@@ -193,8 +194,17 @@ function checkNewDay() {
   const page = location.hash.split('/')[1] || '';
   if (page === '' && !document.querySelector('.dialog-wrap, .rankup') && !ui.logDate) render();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewDay(); });
-window.addEventListener('focus', checkNewDay);
+// Another window (a second tab, or the installed app) saved: take its data and redraw, keeping
+// scroll and anything typed, like a page switch does. Checked when that save happens and again
+// when this window comes back, since a phone app in the background can miss the event.
+function syncOtherWindows() {
+  if (!S.syncFromStorage()) return;
+  refresh(cur);
+  scheduleRefresh();
+}
+window.addEventListener('storage', e => { if (e.key === 'wt-data' || e.key === null) syncOtherWindows(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncOtherWindows(); checkNewDay(); } });
+window.addEventListener('focus', () => { syncOtherWindows(); checkNewDay(); });
 setInterval(checkNewDay, 60000);
 
 window.addEventListener('hashchange', () => {
@@ -373,7 +383,26 @@ function workoutView(id) {
     <div class="subtitle">${niceDate(w.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
       · Total <span id="w-total" class="hl">${fmt(S.workoutVolume(w))}</span> ${unit}</div>
     ${sections}
+    ${S.isFinished(w)
+      ? `<a class="btn primary end-workout" href="#/workout/${w.id}/summary">View summary</a>`
+      : '<button class="btn primary end-workout" data-action="end-workout">End workout</button>'}
     <button class="btn danger" data-action="del-workout">Delete workout</button>`;
+}
+
+// After ending a workout (and from View summary): total weight lifted and the top 3 lifts.
+// Drawn from the workout each time, so later edits show up here.
+function summaryView(id) {
+  const w = S.getWorkout(id);
+  if (!w) return `<h1>Not found</h1>${empty("This workout doesn't exist. It may have been deleted.")}<a class="btn" href="#/">Back to calendar</a>`;
+  const { total, top } = S.workoutSummary(w);
+  const lifts = top.length
+    ? top.map((x, i) => `<div class="set-row top-lift"><span class="n">${i + 1}</span><span class="ex-name">${esc(x.name)}</span><span class="end">${setText(x.set)}${x.set.weight ? ' lb' : ''}</span></div>`).join('')
+    : '<p class="muted">No sets logged.</p>';
+  return `<h1>Workout summary</h1>
+    <div class="subtitle">${esc(w.dayName)} · ${niceDate(w.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</div>
+    <div class="card"><div class="muted">${withIcon('weight', 'Total weight lifted', 18)}</div><div class="big">${fmt(total)} lb</div></div>
+    <div class="card"><h3>${withIcon('trophy', 'Top lifts')}</h3>${lifts}</div>
+    <a class="btn primary end-workout" href="#/">Done</a>`;
 }
 
 function exerciseCard(w, e, unit) {
@@ -1082,6 +1111,15 @@ document.addEventListener('click', e => {
       return;
     }
     case 'del-set': S.deleteSet(wid, d.ex, Number(d.i)); break;
+    case 'end-workout': {
+      const w = S.getWorkout(wid);
+      if (!w) return;
+      const end = () => { S.endWorkout(wid); location.hash = `#/workout/${wid}/summary`; };
+      if (w.exercises.some(e => e.sets.length)) end();
+      else confirmDialog({ title: 'End workout with no sets?', lines: ['Nothing is logged in this workout yet.'], ok: 'End workout', cancel: 'Cancel' })
+        .then(ok => { if (ok) end(); });
+      return;
+    }
     case 'del-workout':
       confirmDialog({ title: 'Delete this whole workout?', lines: ['Its exercises and sets are deleted too.'], ok: 'Delete', cancel: 'Cancel', danger: true })
         .then(ok => { if (ok) { S.deleteWorkout(wid); location.hash = '#/'; } });

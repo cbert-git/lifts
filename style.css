@@ -110,6 +110,7 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
 .btn.secondary { background: var(--selected); }
 .btn.ghost { background: transparent; color: var(--muted); }
 .btn.danger { background: transparent; color: var(--danger); width: 100%; margin-top: 18px; }
+.btn.end-workout { display: block; width: 100%; margin-top: 18px; }
 .btn.small { padding: 8px 14px; font-size: .85rem; margin-top: 0; }
 .btn.pill { border-radius: 999px; }
 .btn:disabled { opacity: .4; cursor: default; }
@@ -193,6 +194,8 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
 .set-row .n { width: 16px; font-weight: 700; color: var(--text); }
 .set-row input, .card-foot input { width: 66px; padding: 8px 6px; text-align: center; font-weight: 600; }
 .set-row .icon { margin-left: auto; }
+.top-lift .ex-name { font-weight: 700; color: var(--text); }
+.top-lift .end { margin-left: auto; padding-right: 6px; font-weight: 700; color: var(--text); }
 .card-foot .lbl { color: var(--muted); font-size: .88rem; }
 .add-ex .card-body input { margin-top: 4px; }
 .add-ex .pick-section { margin-top: 12px; }
