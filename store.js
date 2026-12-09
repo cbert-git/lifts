@@ -104,8 +104,15 @@ export function deleteSplit(id) {
 
 // ---------- days of the active split / up next ----------
 
+// The saved pointer: used only when the split has no finished workout whose day is still in it.
+const pointerDay = split => split.days.find(d => d.id === split.nextDayId) || split.days[0] || null;
+
+// Up next follows the split's order: the day right after the one in this split's most recently
+// finished workout, so moving days around changes what's next straight away.
 export function upNext(split = activeSplit()) {
-  return split.days.find(d => d.id === split.nextDayId) || split.days[0] || null;
+  const last = state.workouts.reduce((a, w) => (w.splitId === split.id && isFinished(w) && (!a || w.date > a.date) ? w : a), null);
+  const i = last ? split.days.findIndex(d => d.id === last.dayId) : -1;
+  return i >= 0 ? split.days[(i + 1) % split.days.length] : pointerDay(split);
 }
 
 // Workouts saved before "End workout" existed have no `finished` field: they count as finished.
@@ -444,7 +451,7 @@ function moveStuckSplits(splits, workouts) {
   return splits.map(s => {
     const latest = workouts.filter(w => w.splitId === s.id).reduce((a, w) => (!a || w.date > a.date ? w : a), null);
     const i = latest ? s.days.findIndex(x => x.id === latest.dayId) : -1;
-    if (i < 0 || upNext(s)?.id !== latest.dayId) return s;
+    if (i < 0 || pointerDay(s)?.id !== latest.dayId) return s;
     return { ...s, nextDayId: s.days[(i + 1) % s.days.length].id };
   });
 }
