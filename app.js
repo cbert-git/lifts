@@ -923,7 +923,7 @@ function splitView() {
     </div>`).join('');
 
   return `<h1>Your splits</h1>
-    <p class="muted">Changes here only affect future workouts.</p>
+    <p class="muted">Changes here affect future workouts and the one you haven't ended yet. Ended workouts never change.</p>
     ${splitCard}
     <h3>${withIcon('calendar-week', `Days in ${esc(split.name)}`)}</h3>
     ${days}
