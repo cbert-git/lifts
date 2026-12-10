@@ -198,8 +198,25 @@ export function renameDay(id, name) {
 export function toggleDayMuscle(id, muscle) {
   const day = findDay(id);
   if (!day) return;
-  day.muscles = day.muscles.includes(muscle) ? day.muscles.filter(m => m !== muscle) : [...day.muscles, muscle];
+  const adding = !day.muscles.includes(muscle);
+  day.muscles = adding ? [...day.muscles, muscle] : day.muscles.filter(m => m !== muscle);
+  // Workouts of this day that aren't ended yet follow the change. A group that already has
+  // exercises in the workout is never taken out; finished workouts never change.
+  state.workouts.forEach(w => {
+    if (w.dayId !== id || isFinished(w)) return;
+    if (adding) { if (!w.muscles.includes(muscle)) w.muscles.push(muscle); }
+    else if (!w.exercises.some(e => e.muscle === muscle)) w.muscles = w.muscles.filter(m => m !== muscle);
+  });
   save();
+}
+
+// Adds a muscle group to one unfinished workout only. The split is never changed.
+export function addWorkoutMuscle(wid, muscle) {
+  const w = getWorkout(wid);
+  if (!w || isFinished(w) || !muscle || w.muscles.includes(muscle) || w.exercises.some(e => e.muscle === muscle)) return false;
+  w.muscles.push(muscle);
+  save();
+  return true;
 }
 
 export function moveDay(id, dir) {
@@ -497,7 +514,14 @@ function normalize(d) {
       return x;
     }),
     // Workouts saved before bodyweight was stored per workout use the current bodyweight.
-    workouts: d.workouts.map(w => (w.bodyweight === undefined ? { ...w, bodyweight } : w)),
+    // An unfinished workout also gets any group its split day has that it lacks (catch-up for
+    // workouts started before split changes reached them). Only adds; finished ones are untouched.
+    workouts: d.workouts.map(w => (w.bodyweight === undefined ? { ...w, bodyweight } : w)).map(w => {
+      if (w.finished !== false) return w;
+      const day = d.splits.flatMap(s => s.days).find(x => x.id === w.dayId);
+      const missing = day ? day.muscles.filter(m => !w.muscles.includes(m)) : [];
+      return missing.length ? { ...w, muscles: [...w.muscles, ...missing] } : w;
+    }),
     // A custom group with a built-in name (Forearms, Side Delts and Rear Delts became built-in) is
     // merged: it's dropped from the custom list. Days, saved exercises and workouts already use
     // that same name, so nothing else changes.

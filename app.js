@@ -56,7 +56,7 @@ const savePrefs = () => localStorage.setItem(UI_KEY, JSON.stringify({ view: ui.v
 
 // Screen-only state. The selected date always starts at today.
 // `selected` is the tapped day shown under the grid; it starts at today.
-const ui = { anchor: startOfDay(new Date()), ...loadPrefs(), selected: S.today(), logDate: null, adding: null, exercise: null, metric: 'max', asking: false,
+const ui = { anchor: startOfDay(new Date()), ...loadPrefs(), selected: S.today(), logDate: null, adding: null, addingGroup: false, exercise: null, metric: 'max', asking: false,
   goalEdit: null, goalPrefill: null, openGoal: null };
 
 // ---------- formatting ----------
@@ -128,7 +128,7 @@ function refresh(i) {
     for (const el of views[i].querySelectorAll('input, select, textarea')) {
       if (el.type !== 'file' && el.value !== initialValue(el)) typed.set(fieldKey(el), { value: el.value, was: initialValue(el) });
     }
-  } else if (i === 0) ui.adding = null;   // a different workout: no half-open form
+  } else if (i === 0) { ui.adding = null; ui.addingGroup = false; }   // a different workout: no half-open form
   paintPage(i, route);
   for (const el of views[i].querySelectorAll('input, select, textarea')) {
     const t = typed.get(fieldKey(el));
@@ -213,7 +213,7 @@ window.addEventListener('hashchange', () => {
   if (i !== cur) { switchTo(i); return; }
   // Within the same page (e.g. calendar → workout): start that page fresh. Other pages keep
   // their state (the add-exercise form belongs to Calendar, the goal editor to Progress).
-  if (TABS[cur] === '') ui.adding = null;
+  if (TABS[cur] === '') { ui.adding = null; ui.addingGroup = false; }
   ui.logDate = null;
   // "Set a new goal" from the celebration opens the goal editor on Progress.
   if (ui.openGoal) Object.assign(ui, { exercise: ui.openGoal.name, goalEdit: ui.openGoal.name, goalPrefill: ui.openGoal.prefill, openGoal: null });
@@ -383,10 +383,24 @@ function workoutView(id) {
     <div class="subtitle">${niceDate(w.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
       · Total <span id="w-total" class="hl">${fmt(S.workoutVolume(w))}</span> ${unit}</div>
     ${sections}
+    ${S.isFinished(w) ? '' : addGroupControl(groups)}
     ${S.isFinished(w)
       ? `<a class="btn primary end-workout" href="#/workout/${w.id}/summary">View summary</a>`
       : '<button class="btn primary end-workout" data-action="end-workout">End workout</button>'}
     <button class="btn danger" data-action="del-workout">Delete workout</button>`;
+}
+
+// "+ Muscle group" on an unfinished workout: every group not in it yet. Changes this workout only.
+function addGroupControl(groups) {
+  if (!ui.addingGroup) return '<button class="btn secondary pill small" data-action="show-add-group">+ Muscle group</button>';
+  const left = S.allMuscles().filter(m => !groups.includes(m));
+  return `<div class="card split add-group">
+    <div class="card-head"><span class="title">Add a muscle group</span></div>
+    <div class="card-body">${left.length
+      ? `<div class="chips">${left.map(m => `<button class="chip"${T.muscleStyle(m)} data-action="add-group" data-m="${esc(m)}">${esc(cap(m))}</button>`).join('')}</div>`
+      : '<p class="muted">Every muscle group is already in this workout.</p>'}</div>
+    <div class="card-foot"><div class="end"><button class="btn ghost" data-action="cancel-add-group">Cancel</button></div></div>
+  </div>`;
 }
 
 // After ending a workout (and from View summary): total weight lifted and the top 3 lifts.
@@ -1085,6 +1099,12 @@ document.addEventListener('click', e => {
 
     case 'show-add': ui.adding = d.muscle; break;
     case 'cancel-add': ui.adding = null; break;
+    case 'show-add-group': ui.addingGroup = true; ui.adding = null; break;
+    case 'cancel-add-group': ui.addingGroup = false; break;
+    case 'add-group':
+      if (S.addWorkoutMuscle(wid, d.m)) ui.adding = d.m;   // open its add-exercise form right away
+      ui.addingGroup = false;
+      break;
     case 'add-ex': {
       const name = $('#ex-name').value.trim();
       if (!name) return $('#ex-name').focus();
