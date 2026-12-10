@@ -210,15 +210,6 @@ export function toggleDayMuscle(id, muscle) {
   save();
 }
 
-// Adds a muscle group to one unfinished workout only. The split is never changed.
-export function addWorkoutMuscle(wid, muscle) {
-  const w = getWorkout(wid);
-  if (!w || isFinished(w) || !muscle || w.muscles.includes(muscle) || w.exercises.some(e => e.muscle === muscle)) return false;
-  w.muscles.push(muscle);
-  save();
-  return true;
-}
-
 export function moveDay(id, dir) {
   const days = activeSplit().days, i = days.findIndex(d => d.id === id), j = i + dir;
   if (i < 0 || j < 0 || j >= days.length) return;
