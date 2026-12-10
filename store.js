@@ -200,10 +200,12 @@ export function toggleDayMuscle(id, muscle) {
   if (!day) return;
   const adding = !day.muscles.includes(muscle);
   day.muscles = adding ? [...day.muscles, muscle] : day.muscles.filter(m => m !== muscle);
-  // Workouts of this day that aren't ended yet follow the change. A group that already has
-  // exercises in the workout is never taken out; finished workouts never change.
+  // Workouts of this day that aren't ended yet, and today's even if ended, follow the change.
+  // A group that already has exercises in the workout is never taken out; earlier ended
+  // workouts never change.
+  const day0 = today();
   state.workouts.forEach(w => {
-    if (w.dayId !== id || isFinished(w)) return;
+    if (w.dayId !== id || (isFinished(w) && w.date !== day0)) return;
     if (adding) { if (!w.muscles.includes(muscle)) w.muscles.push(muscle); }
     else if (!w.exercises.some(e => e.muscle === muscle)) w.muscles = w.muscles.filter(m => m !== muscle);
   });
@@ -505,10 +507,11 @@ function normalize(d) {
       return x;
     }),
     // Workouts saved before bodyweight was stored per workout use the current bodyweight.
-    // An unfinished workout also gets any group its split day has that it lacks (catch-up for
-    // workouts started before split changes reached them). Only adds; finished ones are untouched.
+    // An unfinished workout, or today's, also gets any group its split day has that it lacks
+    // (catch-up for split changes made before they reached workouts). Only adds; earlier ended
+    // workouts are untouched.
     workouts: d.workouts.map(w => (w.bodyweight === undefined ? { ...w, bodyweight } : w)).map(w => {
-      if (w.finished !== false) return w;
+      if (w.finished !== false && w.date !== today()) return w;
       const day = d.splits.flatMap(s => s.days).find(x => x.id === w.dayId);
       const missing = day ? day.muscles.filter(m => !w.muscles.includes(m)) : [];
       return missing.length ? { ...w, muscles: [...w.muscles, ...missing] } : w;
