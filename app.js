@@ -10,6 +10,7 @@ import * as T from './theme.js';
 import { openWheel } from './wheel.js';
 import * as G from './goals.js';
 import { playGoalReached } from './goalup.js';
+import { playPR } from './prup.js';
 import { createPager } from './pager.js';
 
 const $ = sel => document.querySelector(sel);
@@ -548,10 +549,10 @@ async function addSetChecked(wid, ex, reps, weight, repsEl, weightEl) {
     ui.asking = false;
     if (!ok) { weightEl.focus(); return; }   // nothing saved; the typed values stay
   }
-  const before = rankNow(ex), goalBefore = G.goalStatus(ex.name)?.state;
+  const before = rankNow(ex), goalBefore = G.goalStatus(ex.name)?.state, prBefore = G.bestEstimate(ex.name);
   if (!S.addSet(wid, ex.id, reps, weight)) { showSetError(ex.id, "This set couldn't be saved.", repsEl); return; }
   render();
-  celebrate(before, ex);
+  celebrate(before, ex, prBefore);
   checkGoal(ex.name, goalBefore);
 }
 
@@ -568,11 +569,11 @@ async function editSetChecked(wid, ex, i, field, value, el) {
     ui.asking = false;
     if (!ok) { showSetError(ex.id, `Not saved. Fix the ${field}, or change it again to confirm.`, el); el.focus(); return; }
   }
-  const before = rankNow(ex), goalBefore = G.goalStatus(ex.name)?.state;
+  const before = rankNow(ex), goalBefore = G.goalStatus(ex.name)?.state, prBefore = G.bestEstimate(ex.name);
   if (!S.updateSet(wid, ex.id, i, field, value)) { showSetError(ex.id, "This change couldn't be saved.", el); return; }
   clearSetError(ex.id, el);
   $('#w-total').textContent = fmt(S.workoutVolume(S.getWorkout(wid)));
-  if (celebrate(before, ex)) {
+  if (celebrate(before, ex, prBefore)) {
     // Refresh the rank chip next to the name without re-rendering the inputs.
     const chip = el.closest('.card')?.querySelector('.rank-chip');
     if (chip) chip.outerHTML = miniRank(ex);
@@ -660,11 +661,20 @@ const NO_BW = `<p class="muted">Set your bodyweight in <a href="#/settings">Sett
 
 // Rank-up: compare the lift's rank from just before a set is saved with just after.
 // Plays only when an existing rank goes up (not the first rank, not on load), once per save.
+// With the Good Boy switch on, a new best estimated 1RM (not the lift's first) shows the PR
+// screen; a rank-up shows the text on the rank-up screen instead, so it appears once.
 const rankNow = ex => rankOf(savedEntry(ex.muscle, ex.name));
-function celebrate(before, ex) {
+function celebrate(before, ex, prBefore = null) {
   const after = rankNow(ex);
-  if (before?.best == null || after?.best == null || after.index <= before.index) return false;
-  playRankUp({ from: before.index, to: after.index, lift: after.lift.name });
+  if (before?.best == null || after?.best == null || after.index <= before.index) {
+    const best = G.bestEstimate(ex.name);
+    if (S.goodBoyOn() && prBefore !== null && best !== null && best > prBefore + 1e-9) {
+      const added = G.isAdded(G.liftForName(ex.name));
+      playPR({ lift: ex.name, text: `est. ${goalWeight(best, added)}${added ? ' added' : ''}` });
+    }
+    return false;
+  }
+  playRankUp({ from: before.index, to: after.index, lift: after.lift.name, goodBoy: S.goodBoyOn() });
   return true;
 }
 
@@ -949,6 +959,9 @@ function settingsView() {
         <select id="ru-to" aria-label="Preview rank">${R.RANKS.slice(1).map((n, i) =>
           `<option value="${i + 1}">${R.RANKS[i]} → ${n}</option>`).join('')}</select></div>
       <div class="card-foot"><div class="end"><button class="btn primary" data-action="preview-rankup">Preview rank-up</button></div></div></div>
+    <div class="card"><label class="switch-row"><span class="title">Good Boy</span>
+        <input type="checkbox" role="switch" class="switch" data-action="good-boy" ${S.goodBoyOn() ? 'checked' : ''}></label>
+      <p class="muted">Shows "Good Boy" when you rank up or set a new 1RM PR.</p></div>
     <div class="card"><h3>Backup</h3>
       <p class="muted">Your data lives only on this device. Export a backup regularly.</p>
       <div class="row"><button class="btn primary" data-action="export">${withIcon('download', 'Export backup', 18)}</button>
@@ -1079,7 +1092,7 @@ document.addEventListener('click', e => {
       break;
     case 'preview-rankup': {
       const to = Math.min(R.RANKS.length - 1, Math.max(1, Number($('#ru-to').value) || 1));
-      playRankUp({ from: to - 1, to, lift: 'Preview' });
+      playRankUp({ from: to - 1, to, lift: 'Preview', goodBoy: S.goodBoyOn() });
       return;
     }
 
@@ -1248,6 +1261,7 @@ document.addEventListener('change', e => {
     }
     case 'pick-ex': ui.exercise = el.value; ui.goalEdit = null; render(); break;
     case 'link-lift': S.linkSaved(d.id, el.value); break;
+    case 'good-boy': S.setGoodBoy(el.checked); break;
     case 'bodyweight': {
       // Blank clears it on purpose. Anything else must be a number above 0; otherwise
       // the saved bodyweight is kept and the box shows it again.

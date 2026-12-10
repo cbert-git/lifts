@@ -9,7 +9,7 @@ const newSplit = name => ({ id: uid(), name, days: [], nextDayId: null });
 
 function blank() {
   const split = newSplit('My split');
-  return { version: 2, matchVersion: 3, bodyweight: null, customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
+  return { version: 2, matchVersion: 3, bodyweight: null, goodBoy: true, customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
 }
 
 // Loaded at the bottom of this file, once every helper is defined.
@@ -423,6 +423,13 @@ export function setBodyweight(value) {
   save();
 }
 
+// "Good Boy" text on rank-ups and 1RM PRs (Settings switch).
+export const goodBoyOn = () => state.goodBoy !== false;
+export function setGoodBoy(on) {
+  state.goodBoy = !!on;
+  save();
+}
+
 export const exportJSON = () => JSON.stringify(state, null, 2);
 
 // Checks a backup without changing anything; throws if it isn't valid.
@@ -524,6 +531,8 @@ function normalize(d) {
     ...cleanGoals(d.goals),
     splits: d.finishVersion >= 1 ? d.splits : moveStuckSplits(d.splits, d.workouts),
     finishVersion: 1,
+    // "Good Boy" switch: on unless turned off, so older data and backups come in with it on.
+    goodBoy: d.goodBoy !== false,
     activeSplitId: d.splits.some(s => s.id === d.activeSplitId) ? d.activeSplitId : d.splits[0].id,
   };
 }

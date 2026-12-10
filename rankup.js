@@ -60,7 +60,8 @@ function shardPolygons({ rays, ring }) {
   return out;
 }
 
-export function playRankUp({ from, to, lift }) {
+// goodBoy: show big "Good Boy" text on top (Settings switch). It never takes taps.
+export function playRankUp({ from, to, lift, goodBoy = false }) {
   if (active) return;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const lastFocus = document.activeElement;
@@ -71,12 +72,13 @@ export function playRankUp({ from, to, lift }) {
   root.className = 'rankup';
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
-  root.setAttribute('aria-label', `Rank up: ${lift}, ${RANKS[from]} to ${RANKS[to]}`);
+  root.setAttribute('aria-label', `Rank up: ${lift}, ${RANKS[from]} to ${RANKS[to]}${goodBoy ? '. Good Boy' : ''}`);
   root.innerHTML = `
     ${layer(to, 'ru-new', lift, true)}
     <div class="ru-old">${layer(from, '', lift, false)}<svg class="ru-cracks" aria-hidden="true"></svg></div>
     <button class="ru-skip" type="button">Skip</button>
-    <button class="ru-continue" type="button" hidden>Continue</button>`;
+    <button class="ru-continue" type="button" hidden>Continue</button>
+    ${goodBoy ? `<div class="good-boy${reduce ? ' gb-still' : ''}" aria-hidden="true">Good Boy</div>` : ''}`;
   document.body.appendChild(root);
   document.body.classList.add('ru-open');
 

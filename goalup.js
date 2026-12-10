@@ -5,11 +5,11 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const END_MS = 1600;
 let open = false;
 
-// Plays once the rank-up screen (if any) has closed, so the two never overlap.
+// Plays once the rank-up or PR screen (if any) has closed, so they never overlap.
 export function playGoalReached({ lift, goalText, onNewGoal }) {
   if (open) return;
   open = true;
-  const start = () => (document.querySelector('.rankup') ? setTimeout(start, 250) : show());
+  const start = () => (document.querySelector('.rankup, .prup') ? setTimeout(start, 250) : show());
   start();
 
   function show() {
