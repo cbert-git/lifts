@@ -82,22 +82,31 @@ export function record(liftId, bwLb) {
   return { cls: `${key} kg`, kg: STD.records.classes[key][liftId], lb: STD.records.classes[key][liftId] * LB_PER_KG };
 }
 
-// Rank for a linked exercise from its logged sets (lb).
-// Returns null without a linked lift or bodyweight.
-export function rankFor(liftId, sets, bodyweight) {
+// Rank for a linked exercise from its logged sets (lb). Each entry is { reps, weight, bw, date }:
+// a set with the bodyweight and date of the workout it was logged in. Every set is judged at its
+// own workout's bodyweight; the lift's rank is the highest any set earned (ties: higher estimate).
+// "next" and the IPF class come from that same set. Returns null without a linked lift, or when
+// there are sets but none of their workouts has a bodyweight.
+export function rankFor(liftId, entries) {
   const lift = liftById(liftId);
-  if (!lift || !(bodyweight > 0)) return null;
-  const bwLb = bodyweight;
-  let best = null;
-  for (const s of sets) {
-    const e = e1rm(s.reps, s.weight, lift, bwLb);
-    if (e !== null && (best === null || e > best)) best = e;
+  if (!lift) return null;
+  const withBw = entries.filter(s => s.bw > 0);
+  if (!entries.length) return { lift, best: null, rec: null };
+  if (!withBw.length) return null;
+  let top = null;
+  for (const s of withBw) {
+    const e = e1rm(s.reps, s.weight, lift, s.bw);
+    if (e === null) continue;
+    const th = thresholds(lift, s.bw);
+    let index = 0;
+    for (let i = 1; i < th.length; i++) if (e >= th[i]) index = i;
+    if (!top || index > top.index || (index === top.index && e > top.best)) top = { best: e, index, th, bw: s.bw };
   }
-  const rec = record(lift.id, bwLb);
-  if (best === null) return { lift, best: null, rec };
-  const th = thresholds(lift, bwLb);
-  let index = 0;
-  for (let i = 1; i < th.length; i++) if (best >= th[i]) index = i;
+  if (!top) {
+    const latest = withBw.reduce((a, s) => (!a || s.date > a.date ? s : a), null);
+    return { lift, best: null, rec: record(lift.id, latest.bw) };
+  }
+  const { best, index, th, bw } = top;
   const next = index < th.length - 1 ? { name: RANKS[index + 1], lb: th[index + 1] - best } : null;
-  return { lift, best, index, name: RANKS[index], next, rec };
+  return { lift, best, index, name: RANKS[index], next, rec: record(lift.id, bw) };
 }

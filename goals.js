@@ -1,6 +1,8 @@
 // 1RM goals: progress, status and the weights that would reach a goal. No UI.
-// Estimates use the same maths as the ranks (R.e1rm with your current bodyweight). For pull-ups
-// and dips the goal, estimates and weights are all added weight.
+// Estimates use the same maths as the ranks: R.e1rm with each set's own workout bodyweight, so
+// changing your bodyweight in Settings never changes them. Only the "To get there" weights use your
+// saved bodyweight: they plan a future set, and a new workout starts with it. For pull-ups and dips
+// the goal, estimates and weights are all added weight.
 import * as S from './store.js';
 import * as R from './ranks.js';
 
@@ -16,24 +18,25 @@ export function liftForName(name) {
 export const isAdded = lift => lift.load === 'added_to_bodyweight';
 const bodyweight = () => S.state.bodyweight;
 
-// Estimated 1RM of one set, or null if it doesn't count (or bodyweight is needed and missing).
-function estimate(set, lift) {
-  if (isAdded(lift) && !(bodyweight() > 0)) return null;
-  return R.e1rm(set.reps, set.weight || 0, lift, bodyweight());
+// Estimated 1RM of one set at its workout's bodyweight (bw), or null if it doesn't count
+// (or bodyweight is needed and that workout has none).
+function estimate(set, lift, bw) {
+  if (isAdded(lift) && !(bw > 0)) return null;
+  return R.e1rm(set.reps, set.weight || 0, lift, bw);
 }
 
 // Workouts oldest first, with this exercise's sets.
 function sessions(name) {
   return [...S.state.workouts].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-    .map(w => ({ date: w.date, sets: w.exercises.filter(e => same(e.name, name)).flatMap(e => e.sets) }))
+    .map(w => ({ date: w.date, bw: w.bodyweight, sets: w.exercises.filter(e => same(e.name, name)).flatMap(e => e.sets) }))
     .filter(x => x.sets.length);
 }
 
 // Best estimated 1RM per workout: points for the Est. 1RM graph.
 export function e1rmSeries(name) {
   const lift = liftForName(name);
-  return sessions(name).flatMap(({ date, sets }) => {
-    const vals = sets.map(s => estimate(s, lift)).filter(v => v !== null);
+  return sessions(name).flatMap(({ date, bw, sets }) => {
+    const vals = sets.map(s => estimate(s, lift, bw)).filter(v => v !== null);
     return vals.length ? [{ date, value: Math.max(...vals) }] : [];
   });
 }

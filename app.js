@@ -383,6 +383,9 @@ function workoutView(id) {
     <h1>${esc(w.dayName)}</h1>
     <div class="subtitle">${niceDate(w.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
       · Total <span id="w-total" class="hl">${fmt(S.workoutVolume(w))}</span> ${unit}</div>
+    <div class="set workout-bw"><span class="muted">Bodyweight</span><input type="number" inputmode="decimal" min="0" step="any" value="${w.bodyweight ?? ''}"
+      placeholder="—" data-action="workout-bw" aria-label="Bodyweight for this workout" aria-describedby="wbw-err"> lb</div>
+    <div class="err" id="wbw-err" role="alert" hidden></div>
     ${sections}
     ${S.isFinished(w)
       ? `<a class="btn primary end-workout" href="#/workout/${w.id}/summary">View summary</a>`
@@ -485,7 +488,7 @@ function typoWarnings(ex, w, reps, weight) {
   if (weight > 1000) out.push(['heavy', `${fmt(weight)} lb is over 1,000 lb.`]);
   const best = earlierBest(ex.name, w.date);
   if (best > 0 && weight > 2 * best) out.push(['double', `That's more than double your earlier best of ${fmt(best)} lb.`]);
-  const lift = S.liftFor(ex), bw = S.state.bodyweight;
+  const lift = S.liftFor(ex), bw = w?.bodyweight;   // judged at this workout's bodyweight
   if (lift && bw > 0) {
     const e = R.e1rm(reps, weight, lift, bw), th = R.thresholds(lift, bw);
     if (e !== null && e >= th[th.length - 1]) out.push(['olympian', `That would rank ${R.RANKS[R.RANKS.length - 1]} on ${lift.name}.`]);
@@ -655,7 +658,7 @@ const savedEntry = (muscle, name) => S.state.exercises.find(x => x.muscle === mu
 const savedForName = name => name && (S.state.exercises.find(x => x.liftId && sameName(x.name, name))
   || S.state.exercises.find(x => sameName(x.name, name)));
 const rankOf = saved => (saved?.liftId
-  ? R.rankFor(saved.liftId, S.setsFor(saved.muscle, saved.name), S.state.bodyweight) : null);
+  ? R.rankFor(saved.liftId, S.setsFor(saved.muscle, saved.name)) : null);
 const oneDp = lb => Math.round(lb * 10) / 10;
 const NO_BW = `<p class="muted">Set your bodyweight in <a href="#/settings">Settings</a> to see ranks.</p>`;
 
@@ -706,8 +709,12 @@ function ranksCard() {
   const linked = S.state.exercises.filter(x => x.liftId && R.liftById(x.liftId)).sort((a, b) => a.name.localeCompare(b.name));
   let body;
   if (!linked.length) body = '<p class="muted">Link saved exercises to lifts on the <a href="#/split">Split</a> tab to rank them.</p>';
-  else if (!S.state.bodyweight) body = NO_BW;
-  else body = linked.map(x => { const r = rankOf(x); return rankRow(r, `${esc(x.name)} · ${r.best !== null ? r.name : 'Unranked'}`, 36); }).join('');
+  else body = linked.map(x => {
+    const r = rankOf(x);
+    // No bodyweight on any workout with this lift's sets.
+    if (!r) return `<div class="rank-row"><div><strong>${esc(x.name)} · Unranked</strong>${NO_BW}</div></div>`;
+    return rankRow(r, `${esc(x.name)} · ${r.best !== null ? r.name : 'Unranked'}`, 36);
+  }).join('');
   return `<div class="card"><h3>${withIcon('medal', 'Ranks')}</h3>${body}</div>`;
 }
 
@@ -823,8 +830,8 @@ const goalButtons = () => `<span class="goal-btns"><button class="btn ghost smal
 function progressChart(name, unit) {
   if (ui.metric !== 'e1rm') return lineChart(S.series(name, ui.metric), unit);
   const lift = G.liftForName(name), added = G.isAdded(lift);
-  if (added && !(S.state.bodyweight > 0)) return NO_BW;
   const pts = G.e1rmSeries(name);
+  if (!pts.length && added && !(S.state.bodyweight > 0)) return NO_BW;
   if (!pts.length) return '<p class="muted">No sets that count toward an estimate yet (1–12 reps).</p>';
   return lineChart(pts, added ? 'lb added' : unit, { goal: S.goalFor(name) });
 }
@@ -952,7 +959,7 @@ function settingsView() {
       <div class="set"><input type="number" inputmode="decimal" min="0" step="any" value="${S.state.bodyweight ?? ''}"
         placeholder="—" data-action="bodyweight" aria-label="Bodyweight" aria-describedby="bw-err"> lb</div>
       <div class="err" id="bw-err" role="alert" hidden></div>
-      <p class="muted">Used for strength ranks, and for pull-ups and dips. Each workout keeps the bodyweight it was logged with.</p></div>
+      <p class="muted">Used for strength ranks, and for pull-ups and dips. Each workout keeps the bodyweight it was logged with: changing it here doesn't change past workouts. To fix one, change it on that workout's page.</p></div>
     ${appColorCard()}
     <div class="card split"><div class="card-head"><span class="title">Rank-up animation</span></div>
       <div class="card-body"><p class="muted">Plays when a saved or edited set moves a lift up a rank. Preview it here; nothing is saved.</p>
@@ -1275,6 +1282,22 @@ document.addEventListener('change', e => {
         break;
       }
       S.setBodyweight(v === '' ? null : n);
+      break;
+    }
+    case 'workout-bw': {
+      // Fixes this workout's bodyweight only. Must be a number above 0; otherwise the workout
+      // keeps its bodyweight and the box shows it again. Never plays a rank-up.
+      const w = S.getWorkout(workoutId()), v = el.value.trim(), n = Number(v), err = $('#wbw-err');
+      if (!w) break;
+      const bad = el.validity.badInput || !(Number.isFinite(n) && n > 0) || v === '';
+      err.hidden = !bad;
+      el.classList.toggle('bad', bad);
+      if (bad) {
+        err.textContent = "This workout's bodyweight must be a number above 0. It was kept.";
+        el.value = w.bodyweight ?? '';
+        break;
+      }
+      if (n !== w.bodyweight) { S.setWorkoutBodyweight(w.id, n); render(); }
       break;
     }
     case 'import': importBackup(el.files[0]); el.value = ''; break;

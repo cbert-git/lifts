@@ -321,9 +321,11 @@ export function linkSaved(id, liftId) {
   if (ex) { ex.liftId = liftId || null; save(); }
 }
 
-// Every logged set of a saved exercise (same muscle group and name), across all workouts.
+// Every logged set of a saved exercise (same muscle group and name), across all workouts, with
+// its workout's bodyweight (bw) and date: ranks judge each set at the bodyweight it was logged with.
 export const setsFor = (muscle, name) => state.workouts.flatMap(w =>
-  w.exercises.filter(e => e.muscle === muscle && same(e.name, name)).flatMap(e => e.sets));
+  w.exercises.filter(e => e.muscle === muscle && same(e.name, name))
+    .flatMap(e => e.sets.map(s => ({ ...s, bw: w.bodyweight, date: w.date }))));
 
 // ---------- exercises & sets in a workout ----------
 
@@ -423,6 +425,15 @@ export function setBodyweight(value) {
   save();
 }
 
+// Fixes one workout's bodyweight (e.g. a typo). Only that workout's sets are judged again.
+export function setWorkoutBodyweight(id, value) {
+  const w = getWorkout(id);
+  if (!w || !(Number.isFinite(value) && value > 0)) return false;
+  w.bodyweight = value;
+  save();
+  return true;
+}
+
 // "Good Boy" text on rank-ups and 1RM PRs (Settings switch).
 export const goodBoyOn = () => state.goodBoy !== false;
 export function setGoodBoy(on) {
@@ -436,7 +447,8 @@ export const exportJSON = () => JSON.stringify(state, null, 2);
 export const checkBackup = text => normalize(JSON.parse(text));
 
 export function importJSON(text) {
-  state = normalize(JSON.parse(text)); // throws if invalid
+  // Workouts in the backup with no bodyweight take the backup's, else the one saved before importing.
+  state = normalize(JSON.parse(text), state.bodyweight); // throws if invalid
   save();
 }
 
@@ -487,7 +499,7 @@ function moveStuckSplits(splits, workouts) {
   });
 }
 
-function normalize(d) {
+function normalize(d, fallbackBw = null) {
   if (d && d.version === 1) d = migrateV1(d);
   const ok = d && d.version === 2 && Array.isArray(d.splits) && d.splits.length > 0
     && d.splits.every(s => s && s.id && typeof s.name === 'string' && validDays(s.days))
@@ -513,11 +525,12 @@ function normalize(d) {
       if (relinkAliases && x.liftId === null && aliasLift(x.name) && liftById(aliasLift(x.name))) return { ...x, liftId: aliasLift(x.name) };
       return x;
     }),
-    // Workouts saved before bodyweight was stored per workout use the current bodyweight.
+    // A workout with no bodyweight takes the saved one (or, importing, the one saved before) and
+    // keeps it from then on. Ones that have a bodyweight never change here.
     // An unfinished workout, or today's, also gets any group its split day has that it lacks
     // (catch-up for split changes made before they reached workouts). Only adds; earlier ended
     // workouts are untouched.
-    workouts: d.workouts.map(w => (w.bodyweight === undefined ? { ...w, bodyweight } : w)).map(w => {
+    workouts: d.workouts.map(w => (w.bodyweight > 0 ? w : { ...w, bodyweight: bodyweight ?? (fallbackBw > 0 ? fallbackBw : null) })).map(w => {
       if (w.finished !== false && w.date !== today()) return w;
       const day = d.splits.flatMap(s => s.days).find(x => x.id === w.dayId);
       const missing = day ? day.muscles.filter(m => !w.muscles.includes(m)) : [];
