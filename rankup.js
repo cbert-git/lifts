@@ -13,6 +13,10 @@ const TAP_GRACE_MS = 500;   // screen taps before this don't skip
 
 let active = null;
 
+// Level-up sound, loaded once so it starts the moment the screen opens. Skip stops it.
+const sound = new Audio('levelup.mp3');
+sound.preload = 'auto';
+
 // The app was in the background (phone locked) while it played: timers and animations were paused.
 // Jump to where it should be by now; it stays open and Skip / Continue work.
 export function rankUpCatchUp() { active?.catchUp(); }
@@ -85,6 +89,8 @@ export function playRankUp({ from, to, lift, goodBoy = false }) {
     ${goodBoy ? `<div class="good-boy${reduce ? ' gb-still' : ''}" aria-hidden="true">Good Boy</div>` : ''}`;
   document.body.appendChild(root);
   document.body.classList.add('ru-open');
+  sound.currentTime = 0;
+  sound.play().catch(() => {});   // blocked or unavailable: the screen plays silently
 
   const oldWrap = root.querySelector('.ru-old');
   const fresh = root.querySelector('.ru-new');
@@ -108,6 +114,7 @@ export function playRankUp({ from, to, lift, goodBoy = false }) {
     timers.forEach(clearTimeout);
     cancelAnimationFrame(raf);
     anims.forEach(x => x.a.cancel());
+    sound.pause();
     document.removeEventListener('keydown', onKey, true);
     root.remove();
     document.body.classList.remove('ru-open');
