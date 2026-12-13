@@ -165,6 +165,12 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
 .day.done { background: var(--accent); color: var(--on-accent); }
 .day.today { box-shadow: inset 0 0 0 2px var(--accent); }
 .day:disabled { opacity: .35; cursor: default; }
+/* Projected split days: a preview only, so outlined rather than filled. */
+.day.planned { outline: 1px dashed var(--accent); outline-offset: -1px; }
+.day.planned small { color: var(--accent); }
+.day.big.planned { outline: 0; box-shadow: inset 4px 0 0 var(--muted); }
+.day.big.planned.today { box-shadow: inset 4px 0 0 var(--muted), inset 0 0 0 2px var(--accent); }
+.plan-tag { color: var(--accent); font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 
 .backdrop { position: fixed; inset: 0; background: #000a; z-index: 10; }
 .sheet {
@@ -351,7 +357,7 @@ body.ru-open { overflow: hidden; }
 .switch:checked::after { transform: translateX(22px); }
 .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ---------- calendar tiles, day details, custom range ---------- */
+/* ---------- calendar tiles, day details ---------- */
 .day > span { font-weight: 700; line-height: 1.2; }
 .day > span em { font-style: normal; font-size: .62rem; font-weight: 700; margin-right: 2px; opacity: .8; text-transform: uppercase; }
 .day.selected { box-shadow: inset 0 0 0 2px #fff; }
@@ -371,16 +377,6 @@ body.ru-open { overflow: hidden; }
 .day-panel { scroll-margin: 16px 0 calc(96px + env(safe-area-inset-bottom)); }
 .dp-date { color: var(--muted); font-size: .8rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .dp-actions { margin-top: 2px; }
-.custom-ctl { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; margin: 0 0 12px; }
-.custom-ctl .stepper { margin: 0; }
-.stepper label { color: var(--muted); display: flex; align-items: center; gap: 6px; }
-.days-input {
-  width: 3.2em; padding: 4px 6px; text-align: center; font: inherit; font-weight: 800; font-size: 1.1rem;
-  color: var(--text); background: var(--inset); border: 0; border-radius: var(--r-ctl); -moz-appearance: textfield;
-}
-.days-input::-webkit-inner-spin-button, .days-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.presets { justify-content: center; margin: 0; }
-.presets .chip { min-width: 48px; cursor: pointer; border: 0; font: inherit; }
 .add-day { margin-bottom: 14px; }
 .rank-chip .chip-badge { flex: none; display: block; }
 

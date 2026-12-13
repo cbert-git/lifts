@@ -43,17 +43,17 @@ const isStale = i => shown[i].stamp !== stamp() || shown[i].route !== routes[TAB
 
 // Calendar view choice, remembered on this device (separate from workout data and backups).
 const UI_KEY = 'wt-ui';
-const CAL_VIEWS = ['day', 'week', 'month', 'custom'];
-const clampDays = n => (Number.isInteger(n) ? Math.min(30, Math.max(2, n)) : 7);
+// A view saved before Custom was removed ('custom') falls back to Month.
+const CAL_VIEWS = ['day', 'week', 'month'];
 function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem(UI_KEY)) || {};
-    return { view: CAL_VIEWS.includes(p.view) ? p.view : 'month', days: clampDays(p.days) };
+    return { view: CAL_VIEWS.includes(p.view) ? p.view : 'month' };
   } catch {
-    return { view: 'month', days: 7 };
+    return { view: 'month' };
   }
 }
-const savePrefs = () => localStorage.setItem(UI_KEY, JSON.stringify({ view: ui.view, days: ui.days }));
+const savePrefs = () => localStorage.setItem(UI_KEY, JSON.stringify({ view: ui.view }));
 
 // Screen-only state. The selected date always starts at today.
 // `selected` is the tapped day shown under the grid; it starts at today.
@@ -225,8 +225,25 @@ window.addEventListener('hashchange', () => {
 
 // ---------- views ----------
 
+// The rest of the active split laid over the coming days, one split day per date, from Up next
+// to the split's last day; it doesn't wrap around. Only a preview: nothing is saved or locked in,
+// and it moves as soon as a workout is logged or Up next changes.
+let plan = new Map();
+function projectSplit(t) {
+  const split = S.activeSplit(), next = S.upNext(split), todays = S.workoutOn(t), out = new Map();
+  if (!next) return out;
+  let i = split.days.indexOf(next);
+  // Today's workout is already that day (not ended yet): the projection carries on after it.
+  if (todays && todays.splitId === split.id && todays.dayId === next.id) i++;
+  const [y, m, dd] = t.split('-').map(Number);
+  let d = new Date(y, m - 1, dd + (todays ? 1 : 0));
+  for (; i < split.days.length; i++, d = addDays(d, 1)) out.set(S.ymd(d), { day: split.days[i], n: i + 1, of: split.days.length });
+  return out;
+}
+
 function calendarView() {
   const t = S.today(), split = S.activeSplit(), next = S.upNext(), todays = S.workoutOn(t);
+  plan = projectSplit(t);
 
   let card;
   if (!next) {
@@ -272,15 +289,15 @@ function calendarView() {
   return `<h1 class="app-title">LIFTS</h1>${card}${cal}${sheet}`;
 }
 
-// Body of the calendar card for the current view. Only logged workouts are shown;
-// nothing is ever planned on future days.
+// Body of the calendar card for the current view. Logged workouts, plus the rest of the split
+// projected onto the coming days (see projectSplit).
 function calendarBody(t) {
   const a = ui.anchor, [start, end] = visibleRange();
   if (ui.view === 'day') {
     const ds = S.ymd(a), w = S.workoutOn(ds), c = dayContent(ds, t);
     return {
       label: dateText(a, { weekday: 'long', month: 'long', day: 'numeric' }),
-      body: `<div class="day big${w ? ' done' : ''}${ds === t ? ' today' : ''}">${c.body}</div>`,
+      body: `<div class="day big${w ? ' done' : plan.has(ds) ? ' planned' : ''}${ds === t ? ' today' : ''}">${c.body}</div>`,
       foot: c.foot,
     };
   }
@@ -290,13 +307,13 @@ function calendarBody(t) {
     cells = '<div></div>'.repeat((start.getDay() + 6) % 7);
     for (let d = start; d <= end; d = addDays(d, 1)) cells += tile(d, t, false);
   } else {
-    // Week (one row) and Custom (however many days, ending on the selected date), lined up under weekdays.
+    // Week: one row, Monday to Sunday.
     label = `${shortDate(start)} – ${shortDate(end)}`;
-    cells = '<div></div>'.repeat((start.getDay() + 6) % 7);
-    for (let d = start; d <= end; d = addDays(d, 1)) cells += tile(d, t, ui.view === 'custom' && +d === +start);
+    cells = '';
+    for (let d = start; d <= end; d = addDays(d, 1)) cells += tile(d, t, false);
   }
   const grid = `<div class="grid">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<div class="wd">${d}</div>`).join('')}${cells}</div>`;
-  return { label, body: (ui.view === 'custom' ? customControls() : '') + grid + dayPanel(t) };
+  return { label, body: grid + dayPanel(t) };
 }
 
 // First and last date shown by the current view.
@@ -304,19 +321,23 @@ function visibleRange() {
   const a = ui.anchor;
   if (ui.view === 'day') return [a, a];
   if (ui.view === 'week') { const s = startOfWeek(a); return [s, addDays(s, 6)]; }
-  if (ui.view === 'custom') return [addDays(a, -(ui.days - 1)), a];
   return [new Date(a.getFullYear(), a.getMonth(), 1), new Date(a.getFullYear(), a.getMonth() + 1, 0)];
 }
 const inView = ds => { const [s, e] = visibleRange(); return !!ds && ds >= S.ymd(s) && ds <= S.ymd(e); };
 
-// One day tile, the same in Week, Month and Custom. Future days can't be picked.
+// One day tile, the same in Week and Month. A future day can be picked only to view
+// its projected split day.
 function tile(d, t, withMonth) {
-  const ds = S.ymd(d), w = S.workoutOn(ds);
+  const ds = S.ymd(d), w = S.workoutOn(ds), p = !w && plan.get(ds);
   const mon = withMonth || d.getDate() === 1 ? `<em>${dateText(d, { month: 'short' })}</em>` : '';
-  return `<button class="day${w ? ' done' : ''}${ds === t ? ' today' : ''}${ds === ui.selected ? ' selected' : ''}" data-action="pick-day" data-date="${ds}" ${ds > t ? 'disabled' : ''}
-    aria-label="${dateText(d, { weekday: 'long', month: 'long', day: 'numeric' })}${w ? `, ${esc(w.dayName)}` : ''}">
-    <span>${mon}${d.getDate()}</span>${w ? `<small>${esc(w.dayName)}</small>` : ''}</button>`;
+  return `<button class="day${w ? ' done' : p ? ' planned' : ''}${ds === t ? ' today' : ''}${ds === ui.selected ? ' selected' : ''}" data-action="pick-day" data-date="${ds}" ${ds > t && !p ? 'disabled' : ''}
+    aria-label="${dateText(d, { weekday: 'long', month: 'long', day: 'numeric' })}${w ? `, ${esc(w.dayName)}` : p ? `, projected: ${esc(p.day.name)}` : ''}">
+    <span>${mon}${d.getDate()}</span>${w ? `<small>${esc(w.dayName)}</small>` : p ? `<small>${esc(p.day.name)}</small>` : ''}</button>`;
 }
+
+// The split day projected onto a date with nothing logged.
+const planned = p => `<div class="plan-tag">Projected · Day ${p.n} of ${p.of}</div>
+  <div class="next-name">${esc(p.day.name)}</div>${p.day.muscles.length ? `<div class="chips">${chips(p.day.muscles)}</div>` : ''}`;
 
 // A day's muscles and sets, used by the Day tile and the panel under the grid.
 function dayContent(ds, t) {
@@ -330,13 +351,15 @@ function dayContent(ds, t) {
       foot: `<div class="end"><a class="btn primary" href="#/workout/${w.id}">Open workout</a></div>`,
     };
   }
-  if (ds === t) return { body: '<p class="muted">Nothing logged yet.</p>' };
+  const p = plan.get(ds);
+  if (ds === t) return { body: `<p class="muted">Nothing logged yet.</p>${p ? planned(p) : ''}` };
   if (ds < t) {
     return {
       body: '<p class="muted">Nothing logged.</p>',
       foot: S.activeSplit().days.length ? `<div class="end"><button class="btn secondary" data-action="day" data-date="${ds}">Log workout</button></div>` : '',
     };
   }
+  if (p) return { body: `${planned(p)}<p class="muted">A preview of your split, not locked in.</p>` };
   return { body: '<p class="muted">Nothing planned.</p>' };
 }
 
@@ -347,20 +370,6 @@ function dayPanel(t) {
   return `<div class="day-panel">
     <div class="dp-date">${niceDate(ui.selected, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
     ${c.body}${c.foot ? `<div class="dp-actions">${c.foot}</div>` : ''}</div>`;
-}
-
-// Custom: − [days] + and quick picks. The number can be typed (2–30).
-function customControls() {
-  return `<div class="custom-ctl">
-    <div class="stepper">
-      <button class="icon round" data-action="custom-days" data-dir="-1" ${ui.days <= 2 ? 'disabled' : ''} aria-label="Fewer days">−</button>
-      <label><input class="days-input" type="number" inputmode="numeric" min="2" max="30" step="1" value="${ui.days}"
-        data-action="custom-days-input" aria-label="Number of days, 2 to 30"> days</label>
-      <button class="icon round" data-action="custom-days" data-dir="1" ${ui.days >= 30 ? 'disabled' : ''} aria-label="More days">+</button>
-    </div>
-    <div class="chips presets">${[7, 14, 30].map(n =>
-      `<button class="chip${ui.days === n ? ' on' : ''}" data-action="custom-preset" data-n="${n}">${n}</button>`).join('')}</div>
-  </div>`;
 }
 
 function workoutView(id) {
@@ -1080,10 +1089,6 @@ document.addEventListener('click', e => {
       $('.day-panel')?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'nearest' });
       return;
     }
-    case 'custom-preset':
-      ui.days = clampDays(Number(d.n));
-      savePrefs();
-      break;
     case 'cal-move': {
       const dir = Number(d.dir) === -1 ? -1 : 1, a = ui.anchor;
       if (ui.view === 'month') {
@@ -1091,15 +1096,11 @@ document.addEventListener('click', e => {
         const last = new Date(a.getFullYear(), a.getMonth() + dir + 1, 0).getDate();
         ui.anchor = new Date(a.getFullYear(), a.getMonth() + dir, Math.min(a.getDate(), last));
       } else {
-        ui.anchor = addDays(a, dir * ({ day: 1, week: 7, custom: ui.days }[ui.view]));
+        ui.anchor = addDays(a, dir * (ui.view === 'day' ? 1 : 7));
       }
       if (!inView(ui.selected)) ui.selected = null;
       break;
     }
-    case 'custom-days':
-      ui.days = clampDays(ui.days + (Number(d.dir) === -1 ? -1 : 1));
-      savePrefs();
-      break;
     case 'preview-rankup': {
       const to = Math.min(R.RANKS.length - 1, Math.max(1, Number($('#ru-to').value) || 1));
       playRankUp({ from: to - 1, to, lift: 'Preview', goodBoy: S.goodBoyOn(), sound: S.soundOn() });
@@ -1258,15 +1259,6 @@ document.addEventListener('change', e => {
       }
       confirmDialog({ title: `Rename "${ex.name}" to "${name}"?`, lines: ['Logged workouts will use the new name too.'], ok: 'Rename', cancel: 'Cancel' })
         .then(ok => { if (ok) { S.renameSaved(d.id, name); render(); } else el.value = ex.name; });
-      break;
-    }
-    case 'custom-days-input': {
-      // Typed day count: whole number from 2 to 30; anything unreadable puts the old value back.
-      const n = Number(el.value.trim());
-      if (el.value.trim() === '' || el.validity.badInput || !Number.isFinite(n)) { el.value = ui.days; break; }
-      ui.days = clampDays(Math.round(n));
-      savePrefs();
-      render();
       break;
     }
     case 'pick-ex': ui.exercise = el.value; ui.goalEdit = null; render(); break;
