@@ -9,7 +9,7 @@ const newSplit = name => ({ id: uid(), name, days: [], nextDayId: null });
 
 function blank() {
   const split = newSplit('My split');
-  return { version: 2, matchVersion: 3, bodyweight: null, goodBoy: true, customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
+  return { version: 2, matchVersion: 3, bodyweight: null, goodBoy: true, sound: true, customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
 }
 
 // Loaded at the bottom of this file, once every helper is defined.
@@ -441,6 +441,13 @@ export function setGoodBoy(on) {
   save();
 }
 
+// Level-up sound on rank-ups (Settings switch; off = muted).
+export const soundOn = () => state.sound !== false;
+export function setSound(on) {
+  state.sound = !!on;
+  save();
+}
+
 export const exportJSON = () => JSON.stringify(state, null, 2);
 
 // Checks a backup without changing anything; throws if it isn't valid.
@@ -546,6 +553,8 @@ function normalize(d, fallbackBw = null) {
     finishVersion: 1,
     // "Good Boy" switch: on unless turned off, so older data and backups come in with it on.
     goodBoy: d.goodBoy !== false,
+    // Rank-up sound switch: on unless turned off (muted), like Good Boy.
+    sound: d.sound !== false,
     activeSplitId: d.splits.some(s => s.id === d.activeSplitId) ? d.activeSplitId : d.splits[0].id,
   };
 }

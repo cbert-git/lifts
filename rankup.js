@@ -69,7 +69,8 @@ function shardPolygons({ rays, ring }) {
 }
 
 // goodBoy: show big "Good Boy" text on top (Settings switch). It never takes taps.
-export function playRankUp({ from, to, lift, goodBoy = false }) {
+// sound: play the level-up sound (Settings switch; false = muted).
+export function playRankUp({ from, to, lift, goodBoy = false, sound: withSound = true }) {
   if (active) return;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const lastFocus = document.activeElement;
@@ -89,8 +90,10 @@ export function playRankUp({ from, to, lift, goodBoy = false }) {
     ${goodBoy ? `<div class="good-boy${reduce ? ' gb-still' : ''}" aria-hidden="true">Good Boy</div>` : ''}`;
   document.body.appendChild(root);
   document.body.classList.add('ru-open');
-  sound.currentTime = 0;
-  sound.play().catch(() => {});   // blocked or unavailable: the screen plays silently
+  if (withSound) {
+    sound.currentTime = 0;
+    sound.play().catch(() => {});   // blocked or unavailable: the screen plays silently
+  }
 
   const oldWrap = root.querySelector('.ru-old');
   const fresh = root.querySelector('.ru-new');

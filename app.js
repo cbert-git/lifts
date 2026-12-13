@@ -677,7 +677,7 @@ function celebrate(before, ex, prBefore = null) {
     }
     return false;
   }
-  playRankUp({ from: before.index, to: after.index, lift: after.lift.name, goodBoy: S.goodBoyOn() });
+  playRankUp({ from: before.index, to: after.index, lift: after.lift.name, goodBoy: S.goodBoyOn(), sound: S.soundOn() });
   return true;
 }
 
@@ -966,6 +966,9 @@ function settingsView() {
         <select id="ru-to" aria-label="Preview rank">${R.RANKS.slice(1).map((n, i) =>
           `<option value="${i + 1}">${R.RANKS[i]} → ${n}</option>`).join('')}</select></div>
       <div class="card-foot"><div class="end"><button class="btn primary" data-action="preview-rankup">Preview rank-up</button></div></div></div>
+    <div class="card"><label class="switch-row"><span class="title">Rank-up sound</span>
+        <input type="checkbox" role="switch" class="switch" data-action="sound" ${S.soundOn() ? 'checked' : ''}></label>
+      <p class="muted">Plays a level-up sound when you rank up. Turn it off to mute it.</p></div>
     <div class="card"><label class="switch-row"><span class="title">Good Boy</span>
         <input type="checkbox" role="switch" class="switch" data-action="good-boy" ${S.goodBoyOn() ? 'checked' : ''}></label>
       <p class="muted">Shows "Good Boy" when you rank up or set a new 1RM PR.</p></div>
@@ -1099,7 +1102,7 @@ document.addEventListener('click', e => {
       break;
     case 'preview-rankup': {
       const to = Math.min(R.RANKS.length - 1, Math.max(1, Number($('#ru-to').value) || 1));
-      playRankUp({ from: to - 1, to, lift: 'Preview', goodBoy: S.goodBoyOn() });
+      playRankUp({ from: to - 1, to, lift: 'Preview', goodBoy: S.goodBoyOn(), sound: S.soundOn() });
       return;
     }
 
@@ -1269,6 +1272,7 @@ document.addEventListener('change', e => {
     case 'pick-ex': ui.exercise = el.value; ui.goalEdit = null; render(); break;
     case 'link-lift': S.linkSaved(d.id, el.value); break;
     case 'good-boy': S.setGoodBoy(el.checked); break;
+    case 'sound': S.setSound(el.checked); break;
     case 'bodyweight': {
       // Blank clears it on purpose. Anything else must be a number above 0; otherwise
       // the saved bodyweight is kept and the box shows it again.
