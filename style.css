@@ -172,6 +172,10 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--accent); }
   background: var(--card); border-radius: 20px 20px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
 }
 .sheet h3 { margin-top: 0; }
+/* The Log workout sheet lives inside the pages, which stack as one layer under the bottom bar.
+   While it's open, lift the pages above the bar so its buttons and backdrop cover the bar, like
+   the other popups. */
+#pager:has(.sheet) { z-index: 6; }
 
 /* ---------- workout ---------- */
 .subtitle { color: var(--muted); font-size: .9rem; margin-bottom: 6px; }
