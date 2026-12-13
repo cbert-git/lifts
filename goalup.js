@@ -4,6 +4,10 @@
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const END_MS = 1600;
 let open = false;
+let catchUp = null;
+
+// The app was in the background (phone locked) past the animation: show its end (Done, New goal).
+export function goalCatchUp() { catchUp?.(); }
 
 // Plays once the rank-up or PR screen (if any) has closed, so they never overlap.
 export function playGoalReached({ lift, goalText, onNewGoal }) {
@@ -41,6 +45,8 @@ export function playGoalReached({ lift, goalText, onNewGoal }) {
 
     const skip = root.querySelector('.gu-skip');
     const timer = setTimeout(finish, reduce ? 0 : END_MS);
+    const openedAt = performance.now();
+    catchUp = () => { if (performance.now() - openedAt >= END_MS) finish(); };
     function finish() {
       clearTimeout(timer);
       root.classList.add('gu-done');
@@ -53,6 +59,7 @@ export function playGoalReached({ lift, goalText, onNewGoal }) {
       root.remove();
       document.body.classList.remove('ru-open');
       open = false;
+      catchUp = null;
       if (newGoal) onNewGoal();
       else if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true });
     }

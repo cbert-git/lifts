@@ -103,5 +103,33 @@ export function createPager({ root, nav, tabs, highlight, start = 0, onSettle })
     get page() { return target ?? Math.round(pos()); },
     // The pages are moving: don't redraw anything now.
     get busy() { return scrolling; },
+    // A touch was cancelled (the phone locked, or the browser took the touch over): drop a tab
+    // tap's slide and check again shortly whether scrolling has stopped. Light on purpose: a swipe
+    // that is still going carries on untouched.
+    cancelTouch() {
+      target = null; retries = 0;
+      clearTimeout(timer);
+      timer = setTimeout(settle, SAFETY_MS);
+    },
+    // The app came back (phone unlocked, tab shown): forget any swipe or
+    // slide that was under way, and rebuild the scrollers so the browser drops a drag it may still
+    // think is going on (iOS can keep one after a lock, and then turns every tap on the pages into
+    // "stop scrolling" instead of a click). Lands on the page in view; returns its index.
+    reset() {
+      clearTimeout(timer);
+      target = null; retries = 0; scrolling = false;
+      if (root.clientWidth) measure();   // still hidden: keep the last good sizes
+      const i = Math.min(last, Math.max(0, Math.round(pos())));
+      const pages = [...root.children], tops = pages.map(p => p.scrollTop);
+      root.style.overflowX = 'hidden';
+      pages.forEach(p => { p.style.overflowY = 'hidden'; });
+      void root.offsetWidth;             // apply it, so the native scrollers are torn down
+      root.style.overflowX = '';
+      pages.forEach((p, k) => { p.style.overflowY = ''; p.scrollTop = tops[k]; });
+      current = i;
+      slide(i, false);
+      paintNav();
+      return i;
+    },
   };
 }

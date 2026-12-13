@@ -13,6 +13,10 @@ const TAP_GRACE_MS = 500;   // screen taps before this don't skip
 
 let active = null;
 
+// The app was in the background (phone locked) while it played: timers and animations were paused.
+// Jump to where it should be by now; it stays open and Skip / Continue work.
+export function rankUpCatchUp() { active?.catchUp(); }
+
 const rand = (a, b) => a + Math.random() * (b - a);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pts = list => list.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
@@ -86,13 +90,24 @@ export function playRankUp({ from, to, lift, goodBoy = false }) {
   const fresh = root.querySelector('.ru-new');
   const skip = root.querySelector('.ru-skip');
   const cont = root.querySelector('.ru-continue');
-  const later = (ms, fn) => timers.push(setTimeout(fn, ms));
-  const anim = (el, frames, opts) => { const a = el.animate(frames, opts); anims.push(a); return a; };
+  const steps = [];   // every later() step, so catchUp can run the due ones at once, in order
+  const later = (ms, fn) => {
+    const step = { at: ms, done: false, run() { if (step.done) return; step.done = true; clearTimeout(step.id); fn(); } };
+    step.id = setTimeout(step.run, ms);
+    timers.push(step.id);
+    steps.push(step);
+  };
+  let stepAt = null;   // while catchUp runs a late step: the time that step was due
+  const anim = (el, frames, opts) => {
+    const a = el.animate(frames, opts);
+    anims.push({ a, at: stepAt ?? performance.now() - openedAt });   // when it started, on the screen's clock
+    return a;
+  };
 
   function close() {
     timers.forEach(clearTimeout);
     cancelAnimationFrame(raf);
-    anims.forEach(a => a.cancel());
+    anims.forEach(x => x.a.cancel());
     document.removeEventListener('keydown', onKey, true);
     root.remove();
     document.body.classList.remove('ru-open');
@@ -114,7 +129,18 @@ export function playRankUp({ from, to, lift, goodBoy = false }) {
   });
   document.addEventListener('keydown', onKey, true);
   skip.focus({ preventScroll: true });
-  active = { close };
+  active = {
+    close,
+    catchUp() {
+      const t = performance.now() - openedAt;
+      if (t >= SHAKE_MS) cancelAnimationFrame(raf);
+      steps.filter(s => s.at <= t).sort((x, y) => x.at - y.at).forEach(s => { stepAt = s.at; s.run(); stepAt = null; });
+      // Animations that should be over by now jump to their end.
+      for (const { a, at } of anims) {
+        try { if (a.playState !== 'finished' && at + a.effect.getComputedTiming().endTime <= t) a.finish(); } catch { /* cancelled */ }
+      }
+    },
+  };
 
   // New rank's badge and text start hidden; they're revealed at the end.
   const newBadge = fresh.querySelector('.ru-badge');

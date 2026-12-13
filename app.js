@@ -2,15 +2,15 @@ import * as S from './store.js';
 import { lineChart } from './chart.js';
 import * as R from './ranks.js';
 import { badgeIcon } from './badges.js';
-import { playRankUp } from './rankup.js';
+import { playRankUp, rankUpCatchUp } from './rankup.js';
 import { icon } from './icons.js';
 import { exerciseArt, drawingFor, drawingUrl, checkDrawings, exerciseKey } from './drawings.js';
 import { PRESETS } from './presets.js';
 import * as T from './theme.js';
 import { openWheel } from './wheel.js';
 import * as G from './goals.js';
-import { playGoalReached } from './goalup.js';
-import { playPR } from './prup.js';
+import { playGoalReached, goalCatchUp } from './goalup.js';
+import { playPR, prCatchUp } from './prup.js';
 import { createPager } from './pager.js';
 
 const $ = sel => document.querySelector(sel);
@@ -1403,6 +1403,25 @@ navLinks.forEach((a, j) => a.addEventListener('click', e => {
   document.activeElement?.blur?.();   // a half-typed field saves while its page is still current
   location.hash = routes[TABS[j]];
 }));
+
+// Coming back after the phone locked (or the app was in the background): a swipe or touch that was
+// under way never finished, and timers and animations were paused. Forget the swipe, rebuild the
+// page scroller (iOS can leave it thinking a drag is still going, so taps on the pages do nothing
+// while the bottom bar still works), and let paused celebrations catch up. Popups, sheets, typed
+// text and saved data are left as they are. A cancelled touch only drops the swipe state.
+function resume() {
+  const i = pager.reset();
+  if (i !== cur) { document.activeElement?.blur?.(); location.hash = routes[TABS[i]]; }
+  if (!document.querySelector('.rankup, .prup, .goalup')) document.body.classList.remove('ru-open');
+  rankUpCatchUp();
+  prCatchUp();
+  goalCatchUp();
+  scheduleRefresh();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
+window.addEventListener('pageshow', resume);
+window.addEventListener('focus', resume);
+document.addEventListener('touchcancel', () => pager.cancelTouch(), { capture: true, passive: true });
 
 setCurrent(cur);
 render();
