@@ -9,7 +9,7 @@ const newSplit = name => ({ id: uid(), name, days: [], nextDayId: null });
 
 function blank() {
   const split = newSplit('My split');
-  return { version: 2, matchVersion: 3, bodyweight: null, goodBoy: true, sound: true, customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
+  return { version: 2, matchVersion: 3, bodyweight: null, sex: null, goodBoy: true, sound: true, customMuscles: [], splits: [split], activeSplitId: split.id, exercises: [], workouts: [] };
 }
 
 // Loaded at the bottom of this file, once every helper is defined.
@@ -448,6 +448,13 @@ export function setSound(on) {
   save();
 }
 
+// Sex for the "Where you rank" card: 'male', 'female' or null (not set; there is no default).
+const cleanSex = v => (v === 'male' || v === 'female' ? v : null);
+export function setSex(v) {
+  state.sex = cleanSex(v);
+  save();
+}
+
 export const exportJSON = () => JSON.stringify(state, null, 2);
 
 // Checks a backup without changing anything; throws if it isn't valid.
@@ -455,7 +462,8 @@ export const checkBackup = text => normalize(JSON.parse(text));
 
 export function importJSON(text) {
   // Workouts in the backup with no bodyweight take the backup's, else the one saved before importing.
-  state = normalize(JSON.parse(text), state.bodyweight); // throws if invalid
+  // A backup from before the Sex setting keeps the sex saved before importing.
+  state = normalize(JSON.parse(text), state.bodyweight, state.sex); // throws if invalid
   save();
 }
 
@@ -506,7 +514,7 @@ function moveStuckSplits(splits, workouts) {
   });
 }
 
-function normalize(d, fallbackBw = null) {
+function normalize(d, fallbackBw = null, fallbackSex = null) {
   if (d && d.version === 1) d = migrateV1(d);
   const ok = d && d.version === 2 && Array.isArray(d.splits) && d.splits.length > 0
     && d.splits.every(s => s && s.id && typeof s.name === 'string' && validDays(s.days))
@@ -526,6 +534,8 @@ function normalize(d, fallbackBw = null) {
     ...rest,
     matchVersion: standardsLoaded ? 3 : d.matchVersion,
     bodyweight,
+    // Sex: absent in older data and backups (not set).
+    sex: cleanSex(d.sex) ?? cleanSex(fallbackSex),
     exercises: d.exercises.map(x => {
       if (x.liftId === undefined) return { ...x, liftId: matchLift(x.name) };
       if (relink && x.liftId === null && matchLiftExact(x.name) === null && matchLift(x.name)) return { ...x, liftId: matchLift(x.name) };
