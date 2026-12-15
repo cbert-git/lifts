@@ -59,7 +59,7 @@ const savePrefs = () => localStorage.setItem(UI_KEY, JSON.stringify({ view: ui.v
 // Screen-only state. The selected date always starts at today.
 // `selected` is the tapped day shown under the grid; it starts at today.
 const ui = { anchor: startOfDay(new Date()), ...loadPrefs(), selected: S.today(), logDate: null, adding: null, exercise: null, metric: 'max', asking: false,
-  goalEdit: null, goalPrefill: null, openGoal: null, rankLift: null };
+  goalEdit: null, goalPrefill: null, openGoal: null };
 
 // ---------- formatting ----------
 
@@ -756,79 +756,59 @@ function progressView() {
     ${whereYouRankCard()}`;
 }
 
-// ---------- where you rank (OpenPowerlifting percentiles, see percentiles.js) ----------
+// ---------- where you rank (gym-goer percentiles from strength-standards.json, see percentiles.js) ----------
 
 function whereYouRankCard() {
   const head = `<h3>${withIcon('users', 'Where you rank')}</h3>`;
   const table = P.data();
   if (!table) return `<div class="card">${head}<p class="muted">The comparison data isn't available right now.</p></div>`;
   const sex = S.state.sex, missing = [!sex && 'sex', !(S.state.bodyweight > 0) && 'bodyweight'].filter(Boolean);
-  const foot = `<p class="muted wyr-foot">Data from OpenPowerlifting, updated ${esc(niceDate(table.updated, { month: 'short', day: 'numeric', year: 'numeric' }))}.</p>`;
   if (missing.length) {
-    return `<div class="card">${head}<p class="muted">Set your ${missing.join(' and ')} in <a href="#/settings">Settings</a> to see where you rank.</p>${foot}</div>`;
+    return `<div class="card">${head}<p class="muted">Set your ${missing.join(' and ')} in <a href="#/settings">Settings</a> to see where you rank.</p></div>`;
   }
-  const best = P.bestLifts();
-  const tabs = P.LIFTS.filter(L => L.key !== 'total' || best.total);
-  if (!tabs.some(L => L.key === ui.rankLift)) ui.rankLift = (tabs.find(L => best[L.key]) || tabs[0]).key;
-  const L = tabs.find(x => x.key === ui.rankLift);
-  const seg = `<div class="seg">${tabs.map(x => `<button class="${x.key === L.key ? 'on' : ''}" data-action="rank-lift" data-l="${x.key}">${x.name}</button>`).join('')}</div>`;
-  const b = best[L.key];
-  let body;
-  if (!b) {
-    body = `<p class="muted">No ${L.name.toLowerCase()} sets that count toward an estimate yet (1–12 reps, in a workout with a bodyweight). Lifts link to ${L.name.toLowerCase()} on the <a href="#/split">Split</a> tab.</p>`;
-  } else {
-    const st = P.standing(sex, L.key, b), c = st.cls;
-    const range = c.lbFrom === null ? `up to ${fmt(Math.round(c.lbTo))} lb` : c.lbTo === null ? `over ${fmt(Math.round(c.lbFrom))} lb` : `${fmt(Math.round(c.lbFrom))}–${fmt(Math.round(c.lbTo))} lb`;
-    const what = L.key === 'total' ? 'Est. total' : 'Est. 1RM';
-    const bwText = L.key === 'total' ? `${fmt(oneDp(b.bw))} lb bodyweight (the heaviest of the three lifts' workouts)` : `${fmt(oneDp(b.bw))} lb bodyweight`;
-    const detail = `<p class="muted wyr-detail">${what} ${fmt(Math.round(b.lb))} lb at ${bwText} · ${c.label} class (${range})${st.group ? `, ${fmt(st.group.n)} lifters` : ''}</p>`;
-    body = st.group
-      ? `${rankCurve(st.group.q, st.kg, b.lb)}
-        <p class="wyr-line">Stronger than <b>${st.shown}%</b> of raw ${sex} powerlifters at your bodyweight.</p>${detail}`
-      : `<p class="muted">Not enough lifters in this class to compare.</p>${detail}`;
+  const retrieved = sex === 'female' ? table.female?.retrieved : table.retrieved;
+  const foot = `<p class="muted wyr-foot">Standards from StrengthLevel${retrieved ? `, retrieved ${esc(niceDate(retrieved, { month: 'short', day: 'numeric', year: 'numeric' }))}` : ''}.</p>`;
+  const list = P.standings(sex), avg = P.overall(list);
+  if (avg === null) {
+    return `<div class="card">${head}<p class="muted">No lifts to compare yet. Link saved exercises to lifts on the <a href="#/split">Split</a> tab, then log sets of 1–12 reps in a workout with a bodyweight.</p>${foot}</div>`;
   }
-  return `<div class="card">${head}${seg}${body}
-    <p class="muted wyr-note">Powerlifting competitors are stronger than typical gym goers, so these numbers read lower than a comparison with gym goers would. Your lifts are estimates from your sets; theirs are lifted at meets.</p>
+  const people = sex === 'female' ? 'women' : 'men';
+  const rows = list.map(x => {
+    const est = x.lift.load === 'added_to_bodyweight' ? `+${fmt(oneDp(x.lb))} lb added` : `${fmt(oneDp(x.lb))} lb`;
+    return `<li><div><strong>${esc(x.name)}</strong><span class="muted">Est. 1RM ${est} at ${fmt(oneDp(x.bw))} lb bodyweight</span></div><b>${P.shownPct(x.pct)}%</b></li>`;
+  }).join('');
+  return `<div class="card">${head}
+    ${rankCurve(avg)}
+    <p class="muted wyr-caption">Illustration: a bell curve shaded up to your overall percentile. It isn't drawn from data on how people's combined scores are spread.</p>
+    <p class="wyr-line">Overall, stronger than <b>${P.shownPct(avg)}%</b> of gym-going ${people} at your bodyweight.</p>
+    <p class="muted wyr-detail">The average of your ${list.length === 1 ? 'one ranked lift' : `${list.length} ranked lifts`} below, each judged at the bodyweight of the workout it came from.</p>
+    <ul class="wyr-lifts">${rows}</ul>
+    <p class="muted wyr-note">Compared with gym goers who log their lifts on StrengthLevel, not with competitive powerlifters, and not adjusted for age. Your lifts are estimates from your sets.</p>
     ${foot}</div>`;
 }
 
-// The class's real distribution (skew and all) with your spot marked and the area below it shaded.
-function rankCurve(q, kg, lb) {
-  const W = 340, H = 150, L = 12, Rt = 12, T = 30, B = 22;
-  const { lo, hi, pts } = P.density(q);
-  const x = v => L + ((Math.min(Math.max(v, lo), hi) - lo) / (hi - lo)) * (W - L - Rt);
+// A standard bell curve with the area up to your overall percentile shaded and your spot marked.
+// Illustrative: its shape is not measured (the card says so).
+function rankCurve(pct) {
+  const W = 340, H = 140, L = 12, Rt = 12, T = 28, B = 20, Z = 3;
+  const x = z => L + ((Math.min(Math.max(z, -Z), Z) + Z) / (2 * Z)) * (W - L - Rt);
   const y = v => T + (1 - v) * (H - T - B);
+  const pdf = z => Math.exp(-z * z / 2);
   const base = H - B, f = n => n.toFixed(1);
-  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${f(x(p.kg))},${f(y(p.y))}`).join(' ');
-  const all = `M${f(x(lo))},${base} ${pts.map(p => `L${f(x(p.kg))},${f(y(p.y))}`).join(' ')} L${f(x(hi))},${base}Z`;
-  // Height of the curve at your spot (linear between grid points).
-  const at = v => {
-    if (v <= pts[0].kg) return pts[0].y;
-    for (let i = 1; i < pts.length; i++) if (pts[i].kg >= v) {
-      const a = pts[i - 1], t = (v - a.kg) / (pts[i].kg - a.kg);
-      return a.y + t * (pts[i].y - a.y);
-    }
-    return pts[pts.length - 1].y;
-  };
-  const ux = x(kg), uy = y(kg <= lo || kg >= hi ? 0 : at(kg));
-  const below = kg <= lo ? '' : `M${f(x(lo))},${base} ${pts.filter(p => p.kg < kg).map(p => `L${f(x(p.kg))},${f(y(p.y))}`).join(' ')} L${f(ux)},${f(uy)} L${f(ux)},${base}Z`;
-  // Round lb ticks, 3 to 5 of them.
-  const loLb = lo * P.LB_PER_KG, hiLb = hi * P.LB_PER_KG;
-  const step = [25, 50, 100, 200, 250, 500].find(s => (hiLb - loLb) / s <= 5) || 1000;
-  let ticks = '';
-  for (let t = Math.ceil(loLb / step) * step; t <= hiLb; t += step) {
-    const tx = x(t / P.LB_PER_KG);
-    if (tx < L + 10 || tx > W - Rt - 10) continue;
-    ticks += `<line class="tk" x1="${f(tx)}" x2="${f(tx)}" y1="${base}" y2="${base + 4}"/><text class="axis" x="${f(tx)}" y="${H - 4}" text-anchor="middle">${t}</text>`;
-  }
-  const label = `You · ${fmt(Math.round(lb))} lb`, anchor = ux < 70 ? 'start' : ux > W - 70 ? 'end' : 'middle';
-  return `<svg class="rank-curve" viewBox="0 0 ${W} ${H}" role="img" aria-label="Distribution of this lift in your class, with your estimate marked">
-    <path class="all" d="${all}"/>${below ? `<path class="below" d="${below}"/>` : ''}<path class="curve" d="${line}"/>
-    <line class="base" x1="${L}" x2="${W - Rt}" y1="${base}" y2="${base}"/>${ticks}
-    <line class="you" x1="${f(ux)}" x2="${f(ux)}" y1="${T - 6}" y2="${base}"/><circle class="you-dot" cx="${f(ux)}" cy="${f(uy)}" r="5"/>
-    <text class="you-label" x="${f(ux)}" y="${T - 12}" text-anchor="${anchor}">${label}</text></svg>`;
+  const zs = Array.from({ length: 121 }, (_, i) => -Z + (i * 2 * Z) / 120);
+  const pt = z => `${f(x(z))},${f(y(pdf(z)))}`;
+  const uz = P.phiInv(Math.min(Math.max(pct, 0.01), 99.99) / 100);
+  const line = zs.map((z, i) => `${i ? 'L' : 'M'}${pt(z)}`).join(' ');
+  const all = `M${f(x(-Z))},${base} ${zs.map(z => `L${pt(z)}`).join(' ')} L${f(x(Z))},${base}Z`;
+  const below = `M${f(x(-Z))},${base} ${zs.filter(z => z < uz).map(z => `L${pt(z)}`).join(' ')} L${pt(uz)} L${f(x(uz))},${base}Z`;
+  const ux = x(uz), anchor = ux < 70 ? 'start' : ux > W - 70 ? 'end' : 'middle';
+  return `<svg class="rank-curve" viewBox="0 0 ${W} ${H}" role="img" aria-label="Illustration: bell curve shaded up to ${P.shownPct(pct)} percent">
+    <path class="all" d="${all}"/><path class="below" d="${below}"/><path class="curve" d="${line}"/>
+    <line class="base" x1="${L}" x2="${W - Rt}" y1="${base}" y2="${base}"/>
+    <text class="axis" x="${L}" y="${H - 4}">Weaker</text><text class="axis" x="${W - Rt}" y="${H - 4}" text-anchor="end">Stronger</text>
+    <line class="you" x1="${f(ux)}" x2="${f(ux)}" y1="${T - 6}" y2="${base}"/><circle class="you-dot" cx="${f(ux)}" cy="${f(y(pdf(uz)))}" r="5"/>
+    <text class="you-label" x="${f(ux)}" y="${T - 12}" text-anchor="${anchor}">You</text></svg>`;
 }
-
 
 // ---------- graph popup ----------
 // Tapping anywhere on a progress graph picks the nearest dot, highlights it and shows its value
@@ -1047,7 +1027,7 @@ function settingsView() {
     <div class="card"><h3>${withIcon('users', 'Sex')}</h3>
       <div class="seg" role="radiogroup" aria-label="Sex">${['male', 'female'].map(v =>
         `<button class="${S.state.sex === v ? 'on' : ''}" role="radio" aria-checked="${S.state.sex === v}" data-action="sex" data-sex="${v}">${cap(v)}</button>`).join('')}</div>
-      <p class="muted">Used only for the Where you rank card on Progress, which compares you with powerlifters of the same sex.</p></div>
+      <p class="muted">Used only for the Where you rank card on Progress, which compares your lifts with gym goers of the same sex.</p></div>
     ${appColorCard()}
     <div class="card split"><div class="card-head"><span class="title">Rank-up animation</span></div>
       <div class="card-body"><p class="muted">Plays when a saved or edited set moves a lift up a rank. Preview it here; nothing is saved.</p>
@@ -1230,7 +1210,6 @@ document.addEventListener('click', e => {
       return;
 
     case 'metric': ui.metric = d.m; break;
-    case 'rank-lift': ui.rankLift = d.l; break;
     case 'sex': S.setSex(d.sex); break;
     case 'goal-edit':
       ui.goalEdit = ui.exercise;

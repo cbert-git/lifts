@@ -517,13 +517,19 @@ h3 .with-icon .ti { color: var(--muted); }
 .rank-curve .all { fill: var(--inset); }
 .rank-curve .below { fill: var(--accent); opacity: .45; }
 .rank-curve .curve { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
-.rank-curve .base, .rank-curve .tk { stroke: var(--line); stroke-width: 1; }
+.rank-curve .base { stroke: var(--line); stroke-width: 1; }
 .rank-curve .axis { fill: var(--muted); font-size: 11px; font-family: inherit; }
 .rank-curve .you { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 3; }
 .rank-curve .you-dot { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
 .rank-curve .you-label { fill: var(--text); font-size: 12px; font-weight: 700; font-family: inherit; }
 .wyr-line { margin: 8px 0 2px; }
 .wyr-line b { color: var(--yellow); font-size: 1.15rem; }
-.wyr-detail, .wyr-note, .wyr-foot { font-size: .85rem; }
+.wyr-detail, .wyr-note, .wyr-foot, .wyr-caption { font-size: .85rem; }
+.wyr-caption { margin: 0 0 6px; }
+.wyr-lifts { list-style: none; margin: 10px 0; padding: 0; }
+.wyr-lifts li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.wyr-lifts li > div { min-width: 0; display: flex; flex-direction: column; }
+.wyr-lifts li .muted { font-size: .85rem; }
+.wyr-lifts li > b { color: var(--yellow); flex: none; }
 .wyr-detail { margin-top: 2px; }
 .wyr-foot { margin-bottom: 0; }

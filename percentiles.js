@@ -1,116 +1,80 @@
-// "Where you rank": your best lifts against raw, drug-tested powerlifters, from percentiles.json
-// (built from OpenPowerlifting by tools/build-percentiles.ps1). Pure maths, no UI.
-// The table ships with the app and is cached for offline use; nothing is ever sent anywhere.
-// Every estimate is judged at the bodyweight of the workout it came from, never the one in Settings.
+// "Where you rank": how your lifts compare with gym goers, from the StrengthLevel standards in
+// strength-standards.json (men: the table ranks use; women: its `female` section). Pure maths, no UI.
+// Every lift is judged at the bodyweight of the workout its set came from, never the one in Settings.
 
 import * as S from './store.js';
 import * as R from './ranks.js';
 
-let P = null;
+let STD = null;
 try {
-  P = await fetch(new URL('percentiles.json', import.meta.url)).then(r => r.json());
+  STD = await fetch(new URL('strength-standards.json', import.meta.url)).then(r => r.json());
 } catch {
   // Offline with no cache: the card says the data isn't available, everything else still works.
 }
+export const data = () => STD;
 
-export const data = () => P;
-export const LB_PER_KG = 2.20462;
-export const LIFTS = [
-  { key: 'squat', liftId: 'squat', name: 'Squat' },
-  { key: 'bench', liftId: 'bench_press', name: 'Bench' },
-  { key: 'deadlift', liftId: 'deadlift', name: 'Deadlift' },
-  { key: 'total', liftId: null, name: 'Total' },
-];
-
-// IPF class for a bodyweight: { key: '83', label: '83 kg', lbFrom, lbTo } (lbTo null for the top class).
-export function classFor(sex, bwLb) {
-  const keys = P.classes[sex], kg = bwLb / LB_PER_KG;
-  const limits = keys.filter(k => !k.endsWith('+')).map(Number);
-  const i = limits.findIndex(l => kg <= l);
-  const key = i >= 0 ? keys[i] : keys[keys.length - 1];
-  return {
-    key, label: `${key} kg`,
-    lbFrom: i > 0 ? limits[i - 1] * LB_PER_KG : i < 0 ? limits[limits.length - 1] * LB_PER_KG : null,
-    lbTo: i >= 0 ? limits[i] * LB_PER_KG : null,
-  };
+// Standard normal CDF (Abramowitz & Stegun 7.1.26, error < 2e-7) and its inverse (bisection).
+const erf = x => {
+  const s = Math.sign(x), a = Math.abs(x), t = 1 / (1 + 0.3275911 * a);
+  return s * (1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a));
+};
+export const phi = z => 0.5 * (1 + erf(z / Math.SQRT2));
+export function phiInv(p) {
+  let lo = -8, hi = 8;
+  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (phi(m) < p) lo = m; else hi = m; }
+  return (lo + hi) / 2;
 }
 
-// Percent of lifters below `kg` (0–100, not rounded): the cutoffs make a piecewise-linear CDF.
-// A run of equal cutoffs counts as lifters tied with you, who are not below you.
-export function pctBelow(q, kg) {
-  if (kg <= q[0]) return 0;
-  if (kg > q[100]) return 100;
-  let p = 0;
-  while (p < 99 && q[p + 1] < kg) p++;
-  const span = q[p + 1] - q[p];
-  return p + (span > 0 ? (kg - q[p]) / span : 1);
+// [Beginner … Elite] for one lift at this bodyweight, from the sex's table: interpolated between
+// rows and clamped to the table's range, like ranks.js does.
+function levelsFor(sex, liftId, bwLb) {
+  const t = sex === 'female' ? STD.female : { bodyweights_lb: STD.bodyweights_lb, lifts: Object.fromEntries(STD.lifts.map(l => [l.id, l.standards])) };
+  const rows = t?.lifts?.[liftId];
+  if (!rows) return null;
+  const bws = t.bodyweights_lb, bw = Math.min(Math.max(bwLb, bws[0]), bws[bws.length - 1]);
+  const i = bws.findIndex(b => b >= bw);
+  if (bws[i] === bw) return [...rows[i]];
+  const f = (bw - bws[i - 1]) / (bws[i] - bws[i - 1]);
+  return rows[i].map((hi, k) => rows[i - 1][k] + f * (hi - rows[i - 1][k]));
 }
 
-// Whole number shown on the card: rounded down, and "99+" above the 99th percentile (never 100).
-export const shownPct = (q, kg) => (kg > q[99] ? '99+' : String(Math.min(99, Math.floor(pctBelow(q, kg)))));
+// Percent of gym goers (0–100, not rounded) below this estimated 1RM. The file gives five points
+// (Beginner … Elite = stronger than 5, 20, 50, 80, 95%); between them the lift is interpolated on
+// the normal scale, and past either end the nearest segment carries on, so the tails stay smooth.
+export function pctFor(sex, liftId, bwLb, e1rm) {
+  const lv = levelsFor(sex, liftId, bwLb);
+  if (!lv) return null;
+  const z = STD.tiers.map(t => phiInv(t.stronger_than_pct / 100));
+  let k = 0;
+  while (k < lv.length - 2 && e1rm > lv[k + 1]) k++;
+  const span = lv[k + 1] - lv[k];
+  const zz = span > 0 ? z[k] + ((e1rm - lv[k]) / span) * (z[k + 1] - z[k]) : z[k];
+  return 100 * phi(zz);
+}
 
-// The distribution's shape from its cutoffs: each 1% of lifters spread evenly between its two
-// cutoffs, on a grid from the 1st to the 99th percentile (padded), then lightly smoothed.
-// Skew stays as it is. Returns { lo, hi, pts: [{ kg, y }] } with y scaled to a max of 1.
-export function density(q, n = 120) {
-  const pad = (q[99] - q[1]) * 0.04;
-  const lo = q[1] - pad, hi = q[99] + pad, w = (hi - lo) / n;
-  const bins = new Array(n).fill(0);
-  for (let p = 0; p < 100; p++) {
-    const a = q[p], b = q[p + 1];
-    if (b <= a) {   // everyone in this 1% lifted the same: all of it in one bin
-      const i = Math.floor((a - lo) / w);
-      if (i >= 0 && i < n) bins[i] += 1;
-      continue;
-    }
-    const i0 = Math.max(0, Math.floor((a - lo) / w)), i1 = Math.min(n - 1, Math.floor((b - lo) / w));
-    for (let i = i0; i <= i1; i++) {
-      const from = Math.max(a, lo + i * w), to = Math.min(b, lo + (i + 1) * w);
-      if (to > from) bins[i] += (to - from) / (b - a);
+// Whole number shown on the card: rounded down, and "99+" above 99 (never 100).
+export const shownPct = p => (p > 99 ? '99+' : String(Math.max(0, Math.floor(p))));
+
+// Each linked lift's best standing: the set that beats the most gym goers, judged at its own
+// workout's bodyweight (sets from workouts without a bodyweight are skipped). One entry per lift,
+// even when several saved exercises link to it; best first. [{ lift, name, lb, bw, pct }]
+export function standings(sex) {
+  const best = new Map();
+  for (const x of S.state.exercises) {
+    const lift = R.liftById(x.liftId);
+    if (!lift) continue;
+    for (const s of S.setsFor(x.muscle, x.name)) {
+      if (!(s.bw > 0)) continue;
+      const lb = R.e1rm(s.reps, s.weight || 0, lift, s.bw);
+      if (lb === null) continue;
+      const pct = pctFor(sex, lift.id, s.bw, lb);
+      if (pct === null) continue;
+      const cur = best.get(lift.id);
+      if (!cur || pct > cur.pct || (pct === cur.pct && s.date > cur.date)) best.set(lift.id, { lift, name: x.name, lb, bw: s.bw, pct, date: s.date });
     }
   }
-  const sigma = 2.5, k = [];
-  for (let d = -8; d <= 8; d++) k.push(Math.exp(-(d * d) / (2 * sigma * sigma)));
-  const smooth = bins.map((_, i) => {
-    let s = 0, ws = 0;
-    k.forEach((kv, j) => { const t = i + j - 8; if (t >= 0 && t < n) { s += bins[t] * kv; ws += kv; } });
-    return s / ws;
-  });
-  const max = Math.max(...smooth) || 1;
-  return { lo, hi, pts: smooth.map((y, i) => ({ kg: lo + (i + 0.5) * w, y: y / max })) };
+  return [...best.values()].sort((a, b) => b.pct - a.pct);
 }
 
-// Your best estimated 1RM for squat, bench and deadlift: { lb, bw, date } each, from every set of
-// every saved exercise linked to that lift, each judged at its own workout's bodyweight (sets from
-// workouts without a bodyweight are skipped). Ties go to the later set. Total, once all three exist,
-// is their sum at the heaviest of their three bodyweights. Lifts without an estimate are null.
-export function bestLifts() {
-  const out = {};
-  for (const L of LIFTS.slice(0, 3)) {
-    const lift = R.liftById(L.liftId);
-    let best = null;
-    if (lift) {
-      for (const x of S.state.exercises.filter(e => e.liftId === L.liftId)) {
-        for (const s of S.setsFor(x.muscle, x.name)) {
-          if (!(s.bw > 0)) continue;
-          const lb = R.e1rm(s.reps, s.weight || 0, lift, s.bw);
-          if (lb === null) continue;
-          if (!best || lb > best.lb || (lb === best.lb && s.date > best.date)) best = { lb, bw: s.bw, date: s.date };
-        }
-      }
-    }
-    out[L.key] = best;
-  }
-  const three = [out.squat, out.bench, out.deadlift];
-  out.total = three.every(Boolean)
-    ? { lb: three.reduce((t, b) => t + b.lb, 0), bw: Math.max(...three.map(b => b.bw)) } : null;
-  return out;
-}
-
-// Where one lift sits: { cls, group: { n, q } | null, kg, pct, shown }.
-export function standing(sex, liftKey, best) {
-  const cls = classFor(sex, best.bw);
-  const group = P.data[sex]?.[liftKey]?.[cls.key] || null;
-  const kg = best.lb / LB_PER_KG;
-  return group ? { cls, group, kg, pct: pctBelow(group.q, kg), shown: shownPct(group.q, kg) } : { cls, group, kg };
-}
+// Overall: the average of every lift's percentile (null with no lifts).
+export const overall = list => (list.length ? list.reduce((t, x) => t + x.pct, 0) / list.length : null);
